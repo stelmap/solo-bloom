@@ -531,7 +531,7 @@ export default function PublicBookingPage() {
     // Notify the specialist in the background; never block or fail the booking.
     if (row?.request_id) {
       supabase.functions
-        .invoke("send-booking-owner-notification", { body: { requestId: row.request_id } })
+        .invoke("send-booking-owner-notification", { body: { requestId: row.request_id, email: parsed.data.email } })
         .then(({ error }) => { if (error) console.warn("owner booking email failed", error); })
         .catch((e) => console.warn("owner booking email failed", e));
     }
@@ -557,6 +557,7 @@ export default function PublicBookingPage() {
         await supabase.functions.invoke("send-booking-confirmation-email", {
           body: {
             requestId: row.request_id,
+            email: parsed.data.email,
             clientName,
             specialistName,
             sessionDate: dateFmt,

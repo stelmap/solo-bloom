@@ -22,7 +22,7 @@ Deno.serve(async (req) => {
       // RLS: only the owner can read their registration.
       const { data: r } = await sb.from('group_registrations')
         .select('id, status, person_name, email, groups(name, participant_instructions)')
-        .eq('id', String(body.registrationId ?? '')).maybeSingle()
+        .eq('id', String(body.registrationId ?? '')).eq('user_id', u.user.id).maybeSingle()
       if (!r) return json({ error: 'not_found' }, 404)
       if (!['confirmed', 'rejected', 'waitlisted'].includes(r.status)) return json({ error: 'invalid_status' }, 400)
       const g = (r as any).groups
@@ -37,9 +37,9 @@ Deno.serve(async (req) => {
       const subject = clean(body.subject, 150), message = clean(body.message, 5000), link = httpsLink(body.link)
       if (!subject || !message) return json({ error: 'subject_and_message_required' }, 400)
       if (body.link && !link) return json({ error: 'link_must_be_https' }, 400)
-      const { data: g } = await sb.from('groups').select('id, name').eq('id', String(body.groupId ?? '')).maybeSingle()
+      const { data: g } = await sb.from('groups').select('id, name').eq('id', String(body.groupId ?? '')).eq('user_id', u.user.id).maybeSingle()
       if (!g) return json({ error: 'not_found' }, 404)
-      const { data: members } = await sb.from('group_members').select('client_id, clients(name, email)').eq('group_id', g.id).is('left_at', null)
+      const { data: members } = await sb.from('group_members').select('client_id, clients(name, email)').eq('group_id', g.id).eq('user_id', u.user.id).is('left_at', null)
       const batch = crypto.randomUUID()
       let sent = 0, skipped = 0
       for (const m of members ?? []) {

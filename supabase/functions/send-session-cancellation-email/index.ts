@@ -36,8 +36,10 @@ Deno.serve(async (req) => {
       .from('appointments')
       .select('id, user_id, client_id, scheduled_at, clients(name, email)')
       .eq('id', appointmentId)
+      .eq('user_id', userData.user.id)
       .maybeSingle()
     if (aptErr) return json({ error: 'lookup_failed' }, 400)
+    if (!apt || (apt as any).user_id !== userData.user.id) return json({ error: 'not_found' }, 404)
     const client = (apt as any)?.clients
     if (!client?.email) return json({ error: 'client_has_no_email' }, 400)
 

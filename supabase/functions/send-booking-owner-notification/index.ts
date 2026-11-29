@@ -9,6 +9,7 @@ import { sendAppEmail } from '../_shared/transactional-email-templates/send-and-
  * arbitrary people. The idempotency key guarantees one email per booking.
  */
 const LOCALES: Record<string, string> = { uk: 'uk-UA', en: 'en-GB', pl: 'pl-PL', de: 'de-DE', fr: 'fr-FR', ru: 'ru-RU' }
+const emailMatches = (a: unknown, b: unknown) => typeof a === 'string' && typeof b === 'string' && a.length > 0 && a.trim().toLowerCase() === b.trim().toLowerCase()
 const APP_URL = 'https://solo-bizz.com'
 
 Deno.serve(async (req) => {
@@ -27,6 +28,8 @@ Deno.serve(async (req) => {
       .eq('id', requestId).maybeSingle()
     if (error) return json({ error: 'lookup_failed' }, 400)
     if (!r) return json({ error: 'booking_request_not_found' }, 404)
+    // The submitter must prove knowledge of the email they booked with.
+    if (!emailMatches(r.email, body?.email)) return json({ error: 'booking_request_not_found' }, 404)
     if (Date.now() - new Date(r.created_at).getTime() > 10 * 60 * 1000) return json({ error: 'too_old' }, 409)
     if (!['pending', 'confirmed', 'needs_linking'].includes(r.status)) return json({ skipped: 'status', status: r.status })
 

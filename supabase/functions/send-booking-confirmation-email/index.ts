@@ -45,7 +45,7 @@ Deno.serve(async (req) => {
     }
     // Public auto-confirmation retains its short window; stored recipients,
     // permitted statuses and the delivery idempotency key remain unchanged.
-    if (!canTriggerBookingConfirmation(request, verifiedUserId)) return json({ error: 'too_old' }, 409)
+    if (!canTriggerBookingConfirmation(request, verifiedUserId, Date.now(), body?.email)) return json({ error: 'too_old' }, 409)
     if (!['pending', 'confirmed', 'needs_linking'].includes(request.status)) return json({ skipped: 'status' })
     const { data: ownerLang } = await supabase.from('profiles').select('language').eq('user_id', request.user_id).maybeSingle()
     const reqLang = isLang(body?.language) ? body.language : (isLang((ownerLang as any)?.language) ? (ownerLang as any).language : 'en')

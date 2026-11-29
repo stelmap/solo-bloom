@@ -18,13 +18,20 @@ describe('booking confirmation trigger access', () => {
     expect(canTriggerBookingConfirmation(oldRequest, undefined, now)).toBe(false);
   });
   it('preserves immediate anonymous auto-confirmation', () => {
-    expect(canTriggerBookingConfirmation({ ...oldRequest, created_at: '2026-11-17T20:11:00Z' }, undefined, now)).toBe(true);
+    expect(canTriggerBookingConfirmation({ ...oldRequest, created_at: '2026-11-17T20:11:00Z', email: 'C@x.test' }, undefined, now, 'c@x.test')).toBe(true);
   });
   it('keeps the public window at ten minutes, not ten minutes plus one millisecond', () => {
-    expect(canTriggerBookingConfirmation({ ...oldRequest, created_at: new Date(now - 600000).toISOString() }, undefined, now)).toBe(true);
+    expect(canTriggerBookingConfirmation({ ...oldRequest, created_at: new Date(now - 600000).toISOString(), email: 'c@x.test' }, undefined, now, 'c@x.test')).toBe(true);
     expect(canTriggerBookingConfirmation({ ...oldRequest, created_at: new Date(now - 600001).toISOString() }, undefined, now)).toBe(false);
   });
   it('rejects invalid public timestamps', () => {
     expect(canTriggerBookingConfirmation({ ...oldRequest, created_at: 'invalid' }, undefined, now)).toBe(false);
+  });
+});
+describe('anonymous trigger proof', () => {
+  it('rejects a recent anonymous trigger without the booking email', () => {
+    const recent = { user_id: 'o', created_at: new Date(now - 1000).toISOString(), email: 'c@x.test' };
+    expect(canTriggerBookingConfirmation(recent, undefined, now)).toBe(false);
+    expect(canTriggerBookingConfirmation(recent, undefined, now, 'other@x.test')).toBe(false);
   });
 });

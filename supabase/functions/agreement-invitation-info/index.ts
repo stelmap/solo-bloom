@@ -45,6 +45,8 @@ Deno.serve(async (req) => {
     const revoked = !!inv.revoked_at;
     const expired = new Date(inv.expires_at).getTime() < Date.now();
     const alreadyAccepted = !!inv.accepted_at;
+    // Revoked or expired invitations disclose nothing about the agreement.
+    if (revoked || expired) return json({ therapist_name: "", business_name: "", therapist_avatar_url: "", masked_email: "", agreement_title: "", language: "en", revoked, expired, already_accepted: alreadyAccepted });
 
     const [{ data: profile }, { data: rev }, { data: client }] = await Promise.all([
       supabase.from("profiles").select("full_name, business_name, avatar_url").eq("id", inv.user_id).maybeSingle(),
