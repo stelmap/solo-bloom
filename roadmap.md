@@ -1,5 +1,9 @@
 # Roadmap
 
+## Phone/tablet layout review — 29 November 2026
+- [x] Scan authenticated main/admin and public informational pages at 394×852 and 768×1024 without writes; identify screen overflow.
+- [x] Inspect first available client/group detail, five group tabs, saved form preview, six creation dialogs, mobile/tablet menu and signed-out landing; findings/exclusions in docs/mobile-tablet-review-2026-11-29.md. No UI changes or publication. Seven presentation gaps identified; full device/language coverage not claimed.
+
 ## Mobile home-screen support — 29 November 2026
 - [x] Reuse existing icons/manifest and add six-language mobile/tablet installation offer, with browser-controlled installation and Apple instructions; no offline caching or native wrapper.
 - [x] Verified six-language phone prompts, dismissal/reload, Android tablet button via simulated browser event, installed/desktop/client-page suppression and icon delivery; three tests pass, build OK. Privacy choice precedes the offer. Actual device installation awaits publication; changes remain preview-only.
