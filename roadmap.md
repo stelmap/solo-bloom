@@ -1,5 +1,9 @@
 # Roadmap
 
+## Mobile home-screen support — 29 November 2026
+- [x] Reuse existing icons/manifest and add six-language mobile/tablet installation offer, with browser-controlled installation and Apple instructions; no offline caching or native wrapper.
+- [x] Verified six-language phone prompts, dismissal/reload, Android tablet button via simulated browser event, installed/desktop/client-page suppression and icon delivery; three tests pass, build OK. Privacy choice precedes the offer. Actual device installation awaits publication; changes remain preview-only.
+
 ## Groups corrections — 27 November 2026
 - [x] Task 1: synchronize Calendar/group meetings and classify by end time in practice timezone; core creation/reschedule/completion checked.
 - [x] Task 2: widen Applications and show complete historical responses; requested desktop widths/mobile/search/approval/bulk transfer checked.

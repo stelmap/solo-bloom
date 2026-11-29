@@ -12,6 +12,7 @@ import { lazy, Suspense, ComponentType, useEffect } from "react";
 import { CookieConsent } from "@/components/CookieConsent";
 import { SupportWidget } from "@/components/support/SupportWidget";
 import { bootConsent } from "@/lib/consent";
+import { MobileInstallPrompt } from "@/components/MobileInstallPrompt";
 
 // Wrap lazy() so stale-chunk errors after a deploy trigger a one-time reload
 // instead of leaving the user on a blank screen.
@@ -145,6 +146,7 @@ const App = () => {
           <BrowserRouter>
             <RouteAnalytics />
             <CookieConsent />
+            <MobileInstallPrompt />
             <Suspense fallback={<PageFallback />}>
               <Routes>
                 <Route path="/" element={<Index />} />
