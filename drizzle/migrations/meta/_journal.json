@@ -267,6 +267,13 @@
       "when": 1795980250491,
       "tag": "0037_apply_payment_income_owner_check",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1796039288338,
+      "tag": "0038_guard_agreement_invitation_acceptance",
+      "breakpoints": true
     }
   ]
 }
