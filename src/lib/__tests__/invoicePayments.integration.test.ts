@@ -39,7 +39,10 @@ describe.skipIf(!url || !key || !token || !owner)("automatic invoices (authentic
       const unlinkedInvoices = await invoices(unlinked);
       expect(unlinkedInvoices).toHaveLength(1);
       expect(unlinkedInvoices[0].appointment_id).toBeNull();
-      expect(unlinkedInvoices[0].invoice_number).toBe(expected.data);
+      // The counter never hands out a number twice, so the invoice takes the next number after the one consumed above.
+      const seq = (n: string) => Number(n.split("/").pop());
+      expect(unlinkedInvoices[0].invoice_number.startsWith("2026/11/04/")).toBe(true);
+      expect(seq(unlinkedInvoices[0].invoice_number)).toBeGreaterThan(seq(expected.data as string));
       expect(Number(unlinkedInvoices[0].total_amount)).toBe(20);
       expect(unlinkedInvoices[0].payment_method).toBe("cash");
       expect(unlinkedInvoices[0].payment_date).toBe("2026-11-04");

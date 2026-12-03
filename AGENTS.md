@@ -48,3 +48,6 @@
 - Registration form descriptions reuse the shared rich editor and groupDescriptionHtml sanitizer; owner previews fetch saved owner-scoped rows and mount the public form in non-submitting, non-tracking mode, preventing unpublished data leaks and visual drift.
 - Meeting-status client emails (pending/confirmed/cancelled/declined) share transactional-email-templates/status-email.tsx and _shared/meeting-email-context.ts; senders derive recipient, timezone and booking link server-side, so layouts stay consistent and callers cannot redirect emails.
 - Mobile installation is manifest-only: the shared prompt uses a user gesture for browser installation or platform instructions; no app-shell service worker or offline cache is added, avoiding stale previews.
+- Invoice numbers come only from `_next_invoice_number` (per-user, per-prefix counter seeded from the highest existing suffix), so deleted or duplicated numbers are never reissued; existing numbers are never renumbered.
+- Automatic invoices are issued only by `_issue_payment_invoice` from the confirmed-payment trigger, dated on issue day; failures are logged in invoice_generation_issues instead of blocking the payment, and recovery runs only through the backend-only plan/execute functions after owner approval.
+

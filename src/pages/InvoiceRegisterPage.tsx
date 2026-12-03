@@ -10,7 +10,7 @@ import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
 import { useInvoices, useDeleteInvoice } from "@/hooks/useInvoices";
 import { useProfile } from "@/hooks/useData";
 import { useLanguage } from "@/i18n/LanguageContext";
-import { filterInvoiceRegister, invoiceRegisterCopy } from "@/lib/invoiceRegister";
+import { filterInvoiceRegister, invoiceRegisterCopy, type InvoiceDateBasis } from "@/lib/invoiceRegister";
 import { loadSignatureAssetFromPath } from "@/lib/invoiceSignature";
 import { useToast } from "@/hooks/use-toast";
 import { describeError } from "@/lib/errorMessages";
@@ -25,10 +25,11 @@ export default function InvoiceRegisterPage() {
   const [search, setSearch] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  const [basis, setBasis] = useState<InvoiceDateBasis>("issue");
   const [selected, setSelected] = useState<any>(null);
   const [deleteTarget, setDeleteTarget] = useState<any>(null);
   const [busy, setBusy] = useState(false);
-  const rows = filterInvoiceRegister(invoices, search, from, to);
+  const rows = filterInvoiceRegister(invoices, search, from, to, basis);
   const money = (invoice: any) => new Intl.NumberFormat(lang, { style: "currency", currency: invoice.currency }).format(Number(invoice.total_amount));
   const meetingLinks = (invoice: any) => {
     const links = new Map<string, string>();
@@ -71,6 +72,10 @@ export default function InvoiceRegisterPage() {
       <header><h1 className="text-2xl font-semibold">{copy.title}</h1></header>
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative w-full sm:w-72"><Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" /><Input className="pl-9" value={search} onChange={e => setSearch(e.target.value)} placeholder={copy.search} aria-label={copy.search} /></div>
+        <select className="h-10 rounded-md border border-input bg-background px-3 text-sm" aria-label={copy.basis} value={basis} onChange={e => setBasis(e.target.value as InvoiceDateBasis)}>
+          <option value="issue">{copy.basisIssue}</option>
+          <option value="payment">{copy.basisPayment}</option>
+        </select>
         <Input type="date" className="w-auto max-w-full" aria-label={t("common.date") + " ≥"} value={from} onChange={e => setFrom(e.target.value)} />
         <Input type="date" className="w-auto max-w-full" aria-label={t("common.date") + " ≤"} value={to} onChange={e => setTo(e.target.value)} />
         <span className="text-sm text-muted-foreground">{rows.length}</span>
@@ -79,7 +84,7 @@ export default function InvoiceRegisterPage() {
         <div className="overflow-x-auto"><table className="w-full text-sm text-left">
           <thead className="border-b border-border text-muted-foreground"><tr>{[t("invoice.title"), t("common.date"), t("nav.clients"), copy.meeting, t("common.amount"), ""].map((label, i) => <th key={i} className="px-3 py-3 font-medium whitespace-nowrap">{label}</th>)}</tr></thead>
           <tbody>{rows.map((invoice: any) => <tr key={invoice.id} className="border-b border-border">
-            <td className="px-3 py-3 whitespace-nowrap font-medium">{invoice.invoice_number}</td><td className="px-3 py-3 whitespace-nowrap">{invoice.invoice_date}</td><td className="px-3 py-3">{invoice.client_name}</td>
+            <td className="px-3 py-3 whitespace-nowrap font-medium">{invoice.invoice_number}</td><td className="px-3 py-3 whitespace-nowrap">{invoice.invoice_date}{invoice.payment_date && invoice.payment_date !== invoice.invoice_date ? <div className="text-xs text-muted-foreground">{copy.basisPayment}: {invoice.payment_date}</div> : null}</td><td className="px-3 py-3">{invoice.client_name}</td>
             <td className="px-3 py-3"><div className="flex flex-col gap-1">{meetingLinks(invoice).length ? meetingLinks(invoice) : <span className="text-muted-foreground">{copy.noMeeting}</span>}</div></td>
             <td className="px-3 py-3 whitespace-nowrap tabular-nums">{money(invoice)}</td>
             <td className="px-3 py-3"><div className="flex gap-1">

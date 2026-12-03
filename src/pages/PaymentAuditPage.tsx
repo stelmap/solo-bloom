@@ -32,6 +32,9 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { describeError } from "@/lib/errorMessages";
 import { storedMethodLabel } from "@/hooks/usePaymentMethods";
 import { pmCopy } from "@/components/payments/paymentMethodsCopy";
+import { indexInvoices, invoiceForPayment, invoiceIssueCopy } from "@/lib/paymentInvoiceLink";
+import { InvoiceIssuesBanner } from "@/components/finance/InvoiceIssuesBanner";
+import { fetchAllPages } from "@/lib/fetchAllPages";
 
 type AllocStatus = "linked" | "not_linked" | "partial" | "prepayment" | "overpayment";
 type QuickFilter = "all" | AllocStatus | "confirmed" | "expected" | "draft" | "cancelled";
@@ -45,7 +48,7 @@ function useAuditData() {
       const [incRes, allocRes, invRes, expRes] = await Promise.all([
         supabase.from("income").select("*, clients(id,name), appointments(id,scheduled_at,status,payment_status,client_id,clients(id,name),services(name))").order("date", { ascending: false }),
         supabase.from("income_session_allocations").select("*"),
-        supabase.from("invoices").select("id,invoice_number,appointment_id,client_id"),
+        fetchAllPages<any>((from, to) => supabase.from("invoices").select("id,invoice_number,invoice_date,appointment_id,income_id,client_id").order("created_at").order("id").range(from, to)).then(data => ({ data, error: null })),
         supabase.from("expected_payments").select("*, clients(id,name), appointments(id,scheduled_at,status,payment_status,services(name))").eq("status", "pending"),
       ]);
       if (incRes.error) throw incRes.error;
@@ -73,12 +76,14 @@ function useAuditData() {
       const invByApt = new Map<string, any>();
       const invById: any[] = invoices;
       invoices.forEach(i => { if (i.appointment_id) invByApt.set(i.appointment_id, i); });
+      const invIndex = indexInvoices(invoices);
       return {
         income: (incRes.data || []) as any[],
         expected: (expRes.data || []) as any[],
         allocByIncome,
         invByApt,
         invById,
+        invIndex,
       };
     },
   });
@@ -187,7 +192,7 @@ export default function PaymentAuditPage() {
       const st = isPrepayWithdrawal
         ? { status: "linked" as AllocStatus, allocated: 0, remaining: 0 }
         : statusOf(Number(inc.amount), allocs);
-      const inv = inc.appointment_id ? data.invByApt.get(inc.appointment_id) : null;
+      const inv = invoiceForPayment(data.invIndex, inc);
       const prepayMovement = isPrepayWithdrawal
         ? Number(inc.balance_before || 0) - Number(inc.balance_after || 0)
         : 0;
@@ -336,6 +341,7 @@ export default function PaymentAuditPage() {
   return (
     <AppLayout>
       <div className="p-4 md:p-6 space-y-5 max-w-[1600px] mx-auto">
+        <InvoiceIssuesBanner />
         {/* Header */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
@@ -503,7 +509,7 @@ export default function PaymentAuditPage() {
                         : `${cs}${r.amount.toFixed(2)}`}
                     </TableCell>
                     <TableCell className="py-2 align-middle text-sm whitespace-nowrap">{r.kind === "income" ? storedMethodLabel(r.raw, t) : "—"}</TableCell>
-                    <TableCell className="py-2 align-middle text-sm">{r.invoice?.invoice_number || <span className="text-muted-foreground">{t("audit.notGenerated")}</span>}</TableCell>
+                    <TableCell className="py-2 align-middle text-sm">{r.invoice?.invoice_number ? <div><div>{r.invoice.invoice_number}</div>{r.invoice.invoice_date && <div className="text-xs text-muted-foreground whitespace-nowrap">{invoiceIssueCopy[lang].issued} {r.invoice.invoice_date}</div>}</div> : <span className="text-muted-foreground">{t("audit.notGenerated")}</span>}</TableCell>
                     <TableCell className="py-2 align-middle"><Badge variant="outline" className={cn("inline-flex items-center border", ab.cls)}>{t(ab.key as any)}</Badge></TableCell>
                     <TableCell className="py-2 align-middle"><Badge variant="outline" className="inline-flex items-center capitalize">{t(`audit.pstatus.${r.paymentStatus}` as any) || r.paymentStatus}</Badge></TableCell>
                     <TableCell className="py-2 align-middle"><span className="text-xs text-muted-foreground capitalize">{t(`audit.src.${r.source}` as any) || r.source}</span></TableCell>
@@ -570,7 +576,7 @@ export default function PaymentAuditPage() {
                   <Row label={t("audit.balanceAfter")} value={`${cs}${Number(openRow.raw?.balance_after || 0).toFixed(2)}`} />
                 </>
               )}
-              <Row label={t("audit.col.invoice")} value={openRow.invoice?.invoice_number || t("audit.notGenerated")} />
+              <Row label={t("audit.col.invoice")} value={openRow.invoice?.invoice_number ? `${openRow.invoice.invoice_number}${openRow.invoice.invoice_date ? ` · ${invoiceIssueCopy[lang].issued} ${openRow.invoice.invoice_date}` : ""}` : t("audit.notGenerated")} />
               <Row label={t("audit.col.status")} value={openRow.paymentStatus} />
               <Row label={t("audit.col.source")} value={t(`audit.src.${openRow.source}` as any) || openRow.source} />
               <Row label={t("audit.col.allocation")} value={t(allocBadgeVariant(openRow.allocStatus).key as any)} />

@@ -1,5 +1,12 @@
 # Roadmap
 
+## BUG-FIN-01 automatic payment invoices — 3 December 2026
+- [x] Phase 1–2: impact review; atomic never-reused invoice numbering; failure log with owner retry; invoice create/delete audit trail.
+- [x] Phase 3–4: one payment-triggered invoice routine; Payment Audit shows the payment's own invoice and issue date; Factures filters by issue or payment date.
+- [x] Phase 5–6: Daria dry run (347 relink, 44 generate, 7 need decision) in BUG-FIN-01_recovery_dry_run.md.
+- [ ] Phase 7: run approved recovery for Daria — waits on owner approval and decisions on 7 flagged payments.
+- [ ] Phase 8–9: browser regression after recovery; system-wide recovery plan — waits on Phase 7.
+
 ## Phone/tablet layout review — 29 November 2026
 - [x] Scan authenticated main/admin and public informational pages at 394×852 and 768×1024 without writes; identify screen overflow.
 - [x] Inspect first available client/group detail, five group tabs, saved form preview, six creation dialogs, mobile/tablet menu and signed-out landing; findings/exclusions in docs/mobile-tablet-review-2026-11-29.md. No UI changes or publication. Seven presentation gaps identified; full device/language coverage not claimed.
