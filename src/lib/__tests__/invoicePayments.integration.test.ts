@@ -61,6 +61,17 @@ describe.skipIf(!url || !key || !token || !owner)("automatic invoices (authentic
       const confirm = await db.from("income").update({ status: "confirmed" }).eq("id", draft);
       if (confirm.error) throw confirm.error;
       expect(await invoices(draft)).toHaveLength(1);
+      // BR-02/BR-04: each payment on the same meeting gets its own invoice for its own amount.
+      const parts = [await add({ status: "confirmed", appointment_id: appointmentId, amount: 60 }), await add({ status: "confirmed", appointment_id: appointmentId, amount: 50 }), await add({ status: "confirmed", appointment_id: appointmentId, amount: 50 })];
+      const partInvoices = (await Promise.all(parts.map(invoices))).flat();
+      expect(partInvoices).toHaveLength(3);
+      expect(partInvoices.reduce((t, v) => t + Number(v.total_amount), 0)).toBe(160);
+      // BR-05: a retained payment on a cancelled meeting is invoiced as a cancellation fee.
+      const cancelledMeeting = await db.from("appointments").update({ status: "cancelled" }).eq("id", appointmentId);
+      if (cancelledMeeting.error) throw cancelledMeeting.error;
+      const fee = await invoices(await add({ status: "confirmed", appointment_id: appointmentId }));
+      expect(fee).toHaveLength(1);
+      expect(fee[0].service_name).not.toBe("QA Invoice Register Temporary");
       const badId = crypto.randomUUID();
       const failed = await db.from("income").insert({ id: badId, user_id: owner, client_id: crypto.randomUUID(), amount: 20, status: "confirmed" });
       expect(failed.error).not.toBeNull();
