@@ -2,10 +2,11 @@
 
 ## BUG-FIN-01 automatic payment invoices — 3 December 2026
 - [x] Phase 1–2: impact review; atomic never-reused invoice numbering; failure log with owner retry; invoice create/delete audit trail.
-- [x] Phase 3–4: one payment-triggered invoice routine; Payment Audit shows the payment's own invoice and issue date; Factures filters by issue or payment date.
-- [x] Phase 5–6: Daria dry run (347 relink, 44 generate, 7 need decision) in BUG-FIN-01_recovery_dry_run.md.
-- [ ] Phase 7: run approved recovery for Daria — waits on owner approval and decisions on 7 flagged payments.
-- [ ] Phase 8–9: browser regression after recovery; system-wide recovery plan — waits on Phase 7.
+- [x] Existing baseline: payment-triggered invoice routine; Factures offers issue/payment date filtering. AC-10 remains incomplete because Payment Audit still has a legacy meeting fallback.
+- [x] Revised read-only dry run under final BUG-FIN-01.3 rules: 466 payments €36,860; existing coverage €33,815; additional coverage €3,045. 354 safe relinks €27,755; 37 full new invoices €2,965; €80 partial completion. Report: docs/finance/BUG-FIN-01.3-dry-run-2026-12-03.md. 36 existing non-writing regressions passed; no application/database changes in this first-results step.
+- [ ] Final-rule implementation and full acceptance regression: payment-ID-only lookup, authoritative payment-date reconciliation, paginated audit reads, historical split/multiple/partial coverage and safe recovery execution. Deferred to the implementation step after returning the revised results as requested; the existing executor must not be run as-is.
+- [ ] Daria-only historical recovery — awaits approval of revised results and verified implementation. Hold one ambiguous €80 historical document relationship; no automatic customer emails or recovery for other accounts.
+- [ ] Post-recovery reconciliation/browser verification — waits on approved recovery; October currently has €880 uncovered, projected €0 after 61 relinks and 11 invoices.
 
 ## Phone/tablet layout review — 29 November 2026
 - [x] Scan authenticated main/admin and public informational pages at 394×852 and 768×1024 without writes; identify screen overflow.
