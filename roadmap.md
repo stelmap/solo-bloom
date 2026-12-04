@@ -5,8 +5,9 @@
 - [x] Existing baseline: payment-triggered invoice routine; Factures offers issue/payment date filtering. AC-10 remains incomplete because Payment Audit still has a legacy meeting fallback.
 - [x] Revised read-only dry run under final BUG-FIN-01.3 rules: 466 payments €36,860; existing coverage €33,815; additional coverage €3,045. 354 safe relinks €27,755; 37 full new invoices €2,965; €80 partial completion. Report: docs/finance/BUG-FIN-01.3-dry-run-2026-12-03.md. 36 existing non-writing regressions passed; no application/database changes in this first-results step.
 - [ ] Final-rule implementation and full acceptance regression: payment-ID-only lookup, authoritative payment-date reconciliation, paginated audit reads, historical split/multiple/partial coverage and safe recovery execution. Deferred to the implementation step after returning the revised results as requested; the existing executor must not be run as-is.
-- [ ] Daria-only historical recovery — awaits approval of revised results and verified implementation. Hold one ambiguous €80 historical document relationship; no automatic customer emails or recovery for other accounts.
-- [ ] Post-recovery reconciliation/browser verification — waits on approved recovery; October currently has €880 uncovered, projected €0 after 61 relinks and 11 invoices.
+- [x] Daria-only historical recovery executed 2026-12-04: 354 relinks (€27,755) + 37 new invoices (€2,965); existing numbers/dates untouched, no emails.
+- [ ] Daria's 7 remaining historical exceptions (split/multiple/partial coverage + ambiguous €80) — need an amount-bearing coverage model and a decision on the €80 completion document.
+- [ ] Post-recovery reconciliation/browser verification — waits on approved recovery; October now €0 uncovered (verified by query); browser check pending.
 
 ## Phone/tablet layout review — 29 November 2026
 - [x] Scan authenticated main/admin and public informational pages at 394×852 and 768×1024 without writes; identify screen overflow.
