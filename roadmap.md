@@ -6,7 +6,7 @@
 - [x] Revised read-only dry run under final BUG-FIN-01.3 rules: 466 payments €36,860; existing coverage €33,815; additional coverage €3,045. 354 safe relinks €27,755; 37 full new invoices €2,965; €80 partial completion. Report: docs/finance/BUG-FIN-01.3-dry-run-2026-12-03.md. 36 existing non-writing regressions passed; no application/database changes in this first-results step.
 - [ ] Final-rule implementation and full acceptance regression: payment-ID-only lookup, authoritative payment-date reconciliation, paginated audit reads, historical split/multiple/partial coverage and safe recovery execution. Deferred to the implementation step after returning the revised results as requested; the existing executor must not be run as-is.
 - [x] Daria-only historical recovery executed 2026-12-04: 354 relinks (€27,755) + 37 new invoices (€2,965); existing numbers/dates untouched, no emails.
-- [ ] Daria's 7 remaining historical exceptions (split/multiple/partial coverage + ambiguous €80) — need an amount-bearing coverage model and a decision on the €80 completion document.
+- [ ] Daria: 81445eb4 €80 completion invoice 2026/09/16/0002 issued 2026-12-04. Open: choose canonical invoice for €80 payment 5872bcf3 (2026/06/0001 vs 0002); split-coverage model for 5 already documented payments.
 - [ ] Post-recovery reconciliation/browser verification — waits on approved recovery; October now €0 uncovered (verified by query); browser check pending.
 
 ## Phone/tablet layout review — 29 November 2026
