@@ -10,7 +10,7 @@ import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
 import { useInvoices, useDeleteInvoice } from "@/hooks/useInvoices";
 import { useProfile } from "@/hooks/useData";
 import { useLanguage } from "@/i18n/LanguageContext";
-import { filterInvoiceRegister, invoiceRegisterCopy, type InvoiceDateBasis } from "@/lib/invoiceRegister";
+import { filterInvoiceRegister, invoicePaymentLines, invoiceRegisterCopy, type InvoiceDateBasis } from "@/lib/invoiceRegister";
 import { loadSignatureAssetFromPath } from "@/lib/invoiceSignature";
 import { useToast } from "@/hooks/use-toast";
 import { describeError } from "@/lib/errorMessages";
@@ -82,10 +82,11 @@ export default function InvoiceRegisterPage() {
       </div>
       {isLoading ? <Loader2 className="h-6 w-6 animate-spin" /> : isError ? <Button variant="outline" onClick={() => void refetch()}>{t("common.error")} · ↻</Button> : !rows.length ? <p className="py-12 text-muted-foreground">{copy.empty}</p> :
         <div className="overflow-x-auto"><table className="w-full text-sm text-left">
-          <thead className="border-b border-border text-muted-foreground"><tr>{[t("invoice.title"), t("common.date"), t("nav.clients"), copy.meeting, t("common.amount"), ""].map((label, i) => <th key={i} className="px-3 py-3 font-medium whitespace-nowrap">{label}</th>)}</tr></thead>
+          <thead className="border-b border-border text-muted-foreground"><tr>{[t("invoice.title"), t("common.date"), t("nav.clients"), copy.meeting, copy.payment, t("common.amount"), ""].map((label, i) => <th key={i} className="px-3 py-3 font-medium whitespace-nowrap">{label}</th>)}</tr></thead>
           <tbody>{rows.map((invoice: any) => <tr key={invoice.id} className="border-b border-border">
             <td className="px-3 py-3 whitespace-nowrap font-medium">{invoice.invoice_number}</td><td className="px-3 py-3 whitespace-nowrap">{invoice.invoice_date}{invoice.payment_date && invoice.payment_date !== invoice.invoice_date ? <div className="text-xs text-muted-foreground">{copy.basisPayment}: {invoice.payment_date}</div> : null}</td><td className="px-3 py-3">{invoice.client_name}</td>
             <td className="px-3 py-3"><div className="flex flex-col gap-1">{meetingLinks(invoice).length ? meetingLinks(invoice) : <span className="text-muted-foreground">{copy.noMeeting}</span>}</div></td>
+            <td className="px-3 py-3"><div className="flex flex-col gap-1">{invoicePaymentLines(invoice).length ? invoicePaymentLines(invoice).map((line, i) => { const fmt = (n: number) => new Intl.NumberFormat(lang, { style: "currency", currency: line.currency }).format(n); return <span key={i} className="whitespace-nowrap tabular-nums">{line.date} · {fmt(line.amount)}{line.covered != null ? <span className="text-xs text-muted-foreground"> ({copy.coveredPart} {fmt(line.covered)})</span> : null}</span>; }) : <span className="text-muted-foreground">{copy.noPayment}</span>}</div></td>
             <td className="px-3 py-3 whitespace-nowrap tabular-nums">{money(invoice)}</td>
             <td className="px-3 py-3"><div className="flex gap-1">
               <Button variant="ghost" size="icon" title={copy.view} aria-label={copy.view} onClick={() => setSelected(invoice)}><Eye className="h-4 w-4" /></Button>

@@ -20,3 +20,14 @@ describe("invoice register", () => {
     expect(filterInvoiceRegister(invoices, "", "2026-10-01", "2026-10-31", "issue")).toEqual([]);
   });
 });
+
+import { invoicePaymentLines } from "../invoiceRegister";
+describe("invoicePaymentLines", () => {
+  it("shows a €160 payment split across invoices as an €80 covered part", () => {
+    const lines = invoicePaymentLines({ currency: "EUR", income: null, invoice_payment_coverage: [{ amount: 80, income: { date: "2026-06-08", amount: 160, currency: "EUR" } }] });
+    expect(lines).toEqual([{ date: "2026-06-08", amount: 160, currency: "EUR", covered: 80 }]);
+  });
+  it("shows the primary payment without a partial note", () => {
+    expect(invoicePaymentLines({ currency: "EUR", income: { date: "2026-10-02", amount: 80, currency: "EUR" } })[0].covered).toBeNull();
+  });
+});

@@ -51,3 +51,4 @@
 - Invoice numbers come only from `_next_invoice_number` (per-user/prefix counter), so numbers are never reissued; never renumber existing ones.
 - Only `_issue_payment_invoice` issues automatic invoices (dated on issue day); failures go to invoice_generation_issues, never blocking the payment.
 
+- Historical invoice↔payment splits live in invoice_payment_coverage (amount per pair, owner read-only, system writes); invoices.income_id stays the primary 1:1 link, so issued invoices are never altered to fit coverage.

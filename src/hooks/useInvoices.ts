@@ -12,7 +12,7 @@ export function useInvoices() {
       if (!user) return [];
       return fetchAllPages<any>((from, to) => supabase
         .from("invoices")
-        .select("*, appointments(scheduled_at), income:income_id(income_session_allocations(appointment_id, appointments(scheduled_at)))")
+        .select("*, appointments(scheduled_at), income:income_id(date, amount, currency, income_session_allocations(appointment_id, appointments(scheduled_at))), invoice_payment_coverage(amount, income:income_id(date, amount, currency))")
         .eq("user_id", user.id)
         .order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to));
     },
