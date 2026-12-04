@@ -8,7 +8,7 @@ import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Download, Search, ExternalLink, Pencil, Trash2, CalendarIcon, X } from "lucide-react";
+import { Download, Search, ExternalLink, Pencil, Trash2, CalendarIcon, X, FileText, Loader2 } from "lucide-react";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useDateLocale } from "@/lib/dateLocale";
@@ -18,7 +18,7 @@ import { useDeleteIncomeConfirmation } from "@/hooks/useData";
 import { useToast } from "@/hooks/use-toast";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useClients } from "@/hooks/useData";
@@ -32,7 +32,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { describeError } from "@/lib/errorMessages";
 import { storedMethodLabel } from "@/hooks/usePaymentMethods";
 import { pmCopy } from "@/components/payments/paymentMethodsCopy";
-import { indexInvoices, invoiceForPayment, invoiceIssueCopy } from "@/lib/paymentInvoiceLink";
+import { canGeneratePaymentInvoice, indexInvoices, invoiceForPayment, invoiceIssueCopy } from "@/lib/paymentInvoiceLink";
 import { InvoiceIssuesBanner } from "@/components/finance/InvoiceIssuesBanner";
 import { fetchAllPages } from "@/lib/fetchAllPages";
 
@@ -45,11 +45,12 @@ function useAuditData() {
     queryKey: ["payment-audit", user?.id],
     enabled: !!user,
     queryFn: async () => {
-      const [incRes, allocRes, invRes, expRes] = await Promise.all([
+      const [incRes, allocRes, invRes, expRes, covRes] = await Promise.all([
         supabase.from("income").select("*, clients(id,name), appointments(id,scheduled_at,status,payment_status,client_id,clients(id,name),services(name))").order("date", { ascending: false }),
         supabase.from("income_session_allocations").select("*"),
         fetchAllPages<any>((from, to) => supabase.from("invoices").select("id,invoice_number,invoice_date,appointment_id,income_id,client_id").order("created_at").order("id").range(from, to)).then(data => ({ data, error: null })),
         supabase.from("expected_payments").select("*, clients(id,name), appointments(id,scheduled_at,status,payment_status,services(name))").eq("status", "pending"),
+        fetchAllPages<any>((from, to) => supabase.from("invoice_payment_coverage").select("income_id,invoice_id").order("id").range(from, to)).then(data => ({ data, error: null })),
       ]);
       if (incRes.error) throw incRes.error;
       if (allocRes.error) throw allocRes.error;
@@ -77,6 +78,9 @@ function useAuditData() {
       const invById: any[] = invoices;
       invoices.forEach(i => { if (i.appointment_id) invByApt.set(i.appointment_id, i); });
       const invIndex = indexInvoices(invoices);
+      const invoiceById = new Map(invoices.map(i => [i.id, i]));
+      const coverageByIncome = new Map<string, any>();
+      for (const c of (covRes.data || []) as any[]) if (!coverageByIncome.has(c.income_id) && invoiceById.has(c.invoice_id)) coverageByIncome.set(c.income_id, invoiceById.get(c.invoice_id));
       return {
         income: (incRes.data || []) as any[],
         expected: (expRes.data || []) as any[],
@@ -84,6 +88,7 @@ function useAuditData() {
         invByApt,
         invById,
         invIndex,
+        coverageByIncome,
       };
     },
   });
@@ -140,6 +145,21 @@ export default function PaymentAuditPage() {
   const [pageSize, setPageSize] = useState(25);
   const deleteIncomeMut = useDeleteIncomeConfirmation();
   const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const [generatingId, setGeneratingId] = useState<string | null>(null);
+  const generateInvoice = async (incomeId: string) => {
+    setGeneratingId(incomeId);
+    try {
+      const { data: invoiceId, error } = await supabase.rpc("generate_my_payment_invoice", { p_income_id: incomeId });
+      if (error) throw error;
+      const { data: created } = await supabase.from("invoices").select("invoice_number").eq("id", invoiceId as string).maybeSingle();
+      toast({ title: invoiceIssueCopy[lang].generated(created?.invoice_number || "") });
+      setOpenRow(null);
+      await Promise.all([queryClient.invalidateQueries({ queryKey: ["payment-audit"] }), queryClient.invalidateQueries({ queryKey: ["invoices"] })]);
+    } catch (error) {
+      toast({ title: t("common.error"), description: describeError(error instanceof Error ? error.message : String((error as any)?.message || error)), variant: "destructive" });
+    } finally { setGeneratingId(null); }
+  };
   const [dateFrom, setDateFrom] = useState<string>("");
   const [dateTo, setDateTo] = useState<string>("");
   const [txType, setTxType] = useState<"all" | "payment" | "prepayment" | "prepayment_withdrawal" | "refund" | "adjustment">("all");
@@ -192,7 +212,8 @@ export default function PaymentAuditPage() {
       const st = isPrepayWithdrawal
         ? { status: "linked" as AllocStatus, allocated: 0, remaining: 0 }
         : statusOf(Number(inc.amount), allocs);
-      const inv = invoiceForPayment(data.invIndex, inc);
+      const inv = data.invIndex.byIncome.get(inc.id) ?? data.coverageByIncome.get(inc.id) ?? invoiceForPayment(data.invIndex, inc);
+      const canGenerateInvoice = canGeneratePaymentInvoice(inc, !!inv);
       const prepayMovement = isPrepayWithdrawal
         ? Number(inc.balance_before || 0) - Number(inc.balance_after || 0)
         : 0;
@@ -205,6 +226,7 @@ export default function PaymentAuditPage() {
         amount: Number(inc.amount),
         method: inc.payment_method || "not_specified",
         invoice: inv,
+        canGenerateInvoice,
         allocStatus: st.status,
         allocated: st.allocated,
         remaining: st.remaining,
@@ -509,7 +531,7 @@ export default function PaymentAuditPage() {
                         : `${cs}${r.amount.toFixed(2)}`}
                     </TableCell>
                     <TableCell className="py-2 align-middle text-sm whitespace-nowrap">{r.kind === "income" ? storedMethodLabel(r.raw, t) : "—"}</TableCell>
-                    <TableCell className="py-2 align-middle text-sm">{r.invoice?.invoice_number ? <div><div>{r.invoice.invoice_number}</div>{r.invoice.invoice_date && <div className="text-xs text-muted-foreground whitespace-nowrap">{invoiceIssueCopy[lang].issued} {r.invoice.invoice_date}</div>}</div> : <span className="text-muted-foreground">{t("audit.notGenerated")}</span>}</TableCell>
+                    <TableCell className="py-2 align-middle text-sm">{r.invoice?.invoice_number ? <div><div>{r.invoice.invoice_number}</div>{r.invoice.invoice_date && <div className="text-xs text-muted-foreground whitespace-nowrap">{invoiceIssueCopy[lang].issued} {r.invoice.invoice_date}</div>}</div> : (r as any).canGenerateInvoice ? <Button size="sm" variant="outline" className="h-8" disabled={generatingId === r.id} onClick={(e) => { e.stopPropagation(); void generateInvoice(r.id); }}>{generatingId === r.id ? <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> : <FileText className="h-3.5 w-3.5 mr-1" />}{invoiceIssueCopy[lang].generate}</Button> : <span className="text-muted-foreground">{t("audit.notGenerated")}</span>}</TableCell>
                     <TableCell className="py-2 align-middle"><Badge variant="outline" className={cn("inline-flex items-center border", ab.cls)}>{t(ab.key as any)}</Badge></TableCell>
                     <TableCell className="py-2 align-middle"><Badge variant="outline" className="inline-flex items-center capitalize">{t(`audit.pstatus.${r.paymentStatus}` as any) || r.paymentStatus}</Badge></TableCell>
                     <TableCell className="py-2 align-middle"><span className="text-xs text-muted-foreground capitalize">{t(`audit.src.${r.source}` as any) || r.source}</span></TableCell>
@@ -614,6 +636,11 @@ export default function PaymentAuditPage() {
                 )}
                 {openRow.kind === "income" && openRow.client_id && (
                   <>
+                    {openRow.canGenerateInvoice && (
+                      <Button size="sm" variant="outline" disabled={generatingId === openRow.id} onClick={() => void generateInvoice(openRow.id)}>
+                        {generatingId === openRow.id ? <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> : <FileText className="h-3.5 w-3.5 mr-1" />}{invoiceIssueCopy[lang].generate}
+                      </Button>
+                    )}
                     <Button size="sm" variant="outline" onClick={() => {
                       setEditClientId(openRow.client_id);
                       setEditIncome(openRow.raw);

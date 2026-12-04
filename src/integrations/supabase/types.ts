@@ -5484,6 +5484,10 @@ export type Database = {
             Args: { p_session_date: string; p_user_id: string }
             Returns: string
           }
+      generate_my_payment_invoice: {
+        Args: { p_income_id: string }
+        Returns: string
+      }
       get_auth_email_language: { Args: { _email: string }; Returns: string }
       get_my_practice_access: {
         Args: Record<PropertyKey, never>

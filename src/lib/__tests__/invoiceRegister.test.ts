@@ -31,3 +31,14 @@ describe("invoicePaymentLines", () => {
     expect(invoicePaymentLines({ currency: "EUR", income: { date: "2026-10-02", amount: 80, currency: "EUR" } })[0].covered).toBeNull();
   });
 });
+
+import { canGeneratePaymentInvoice } from "../paymentInvoiceLink";
+describe("canGeneratePaymentInvoice", () => {
+  it("allows only confirmed received payments without an invoice", () => {
+    expect(canGeneratePaymentInvoice({ status: "confirmed", amount: 80 }, false)).toBe(true);
+    expect(canGeneratePaymentInvoice({ status: "confirmed", amount: 80 }, true)).toBe(false);
+    expect(canGeneratePaymentInvoice({ status: "pending", amount: 80 }, false)).toBe(false);
+    expect(canGeneratePaymentInvoice({ status: "confirmed", amount: 0 }, false)).toBe(false);
+    expect(canGeneratePaymentInvoice({ status: "confirmed", amount: 80, source: "prepayment_withdrawal" }, false)).toBe(false);
+  });
+});
