@@ -27,7 +27,7 @@ const pad = (n: number) => n.toString().padStart(2, "0");
 const aptMinutes = (iso: string) => { const d = new Date(iso); return d.getUTCHours() * 60 + d.getUTCMinutes(); };
 
 function Card({ className, children, id }: { className?: string; children: ReactNode; id?: string }) {
-  return <section id={id} className={cn("bg-card border border-border rounded-[20px] shadow-card min-w-0", className)}>{children}</section>;
+  return <section id={id} className={cn("dashboard-card rounded-[18px] min-w-0", className)}>{children}</section>;
 }
 
 function SectionError({ text, retryLabel, retry }: { text: string; retryLabel: string; retry?: () => void }) {
@@ -228,23 +228,23 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
   );
 
   return (
-    <div className="h-full overflow-y-auto lg:overflow-hidden flex flex-col gap-3">
+    <div className="dashboard-workspace h-full overflow-y-auto lg:overflow-hidden flex flex-col gap-4">
       <header className="shrink-0">
-        <h1 className="text-2xl font-bold tracking-tight text-foreground">{greeting}</h1>
-        <p className="text-sm text-muted-foreground">{D.subtitle}</p>
+        <h1 className="text-2xl xl:text-[30px] font-bold tracking-tight text-foreground leading-tight">{greeting} <span className="inline-block text-2xl" aria-hidden="true">👋</span></h1>
+        <p className="mt-1 text-base text-foreground/80">{D.subtitle}</p>
       </header>
 
-      <div className="flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,3fr)_minmax(0,1fr)] lg:flex-1 lg:min-h-0">
-        <div className="contents lg:flex lg:flex-col lg:gap-3 lg:min-h-0">
+      <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)] lg:flex-1 lg:min-h-0">
+        <div className="contents lg:flex lg:flex-col lg:gap-4 lg:min-h-0">
           {/* Practice this month */}
-          <Card className="order-1 lg:order-none px-4 py-3 shrink-0">
-            <div className="flex items-center gap-3 mb-2">{headerIcon(BarChart3)}<h2 className="text-base font-semibold text-foreground">{D.practice}</h2></div>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+          <Card className="order-1 lg:order-none px-3 xl:px-4 py-3 shrink-0 lg:h-[202px]">
+            <div className="flex items-center gap-3 mb-2">{headerIcon(BarChart3)}<h2 className="text-lg xl:text-xl font-bold tracking-tight text-foreground">{D.practice}</h2></div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 lg:h-[132px]">
               {kpis.map((k) => (
-                <div key={k.label} className="rounded-2xl border border-border px-3 py-2.5 flex flex-col items-center text-center min-w-0">
-                  <div className="h-8 w-8 rounded-full bg-primary/10 text-primary flex items-center justify-center mb-1"><k.icon className="h-4 w-4" /></div>
-                  {appts.isPending || (k.label === D.occupancy && !stats) ? <Skeleton className="h-6 w-12" /> : <p className="text-xl font-bold tabular-nums text-foreground whitespace-nowrap leading-tight">{k.value}</p>}
-                  <p className="text-xs text-muted-foreground leading-snug">{k.label}</p>
+                <div key={k.label} className="dashboard-kpi rounded-2xl px-2 py-2.5 flex flex-col items-center justify-center text-center min-w-0">
+                  <div className="h-9 w-9 rounded-full bg-primary-soft text-primary flex items-center justify-center mb-1"><k.icon className="h-4 w-4" /></div>
+                  {appts.isPending || (k.label === D.occupancy && !stats) ? <Skeleton className="h-6 w-12" /> : <p className="text-2xl font-bold tabular-nums text-foreground whitespace-nowrap leading-tight">{k.value}</p>}
+                  <p className="mt-1 text-xs xl:text-sm text-muted-foreground leading-snug">{k.label}</p>
                   {k.sub && !appts.isPending && <p className="text-[11px] text-muted-foreground leading-snug">{k.sub}</p>}
                 </div>
               ))}
@@ -254,13 +254,13 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
 
           {/* Today's schedule */}
           <Card id="today" className="order-2 lg:order-none flex flex-col lg:flex-1 lg:min-h-0 overflow-hidden">
-            <div className="px-4 py-3 flex items-center gap-3 border-b border-border shrink-0">
+            <div className="px-4 pt-3 pb-2 flex flex-wrap items-start gap-x-3 gap-y-1 shrink-0">
               {headerIcon(CalendarDays)}
               <div className="min-w-0 flex-1">
-                <h2 className="text-base font-semibold text-foreground">{D.today}</h2>
-                <p className="text-xs text-muted-foreground truncate">{D.tz}: {tz || Intl.DateTimeFormat().resolvedOptions().timeZone}</p>
+                <h2 className="text-lg xl:text-xl font-bold tracking-tight text-foreground">{D.today}</h2>
               </div>
               <p className="text-sm font-semibold text-muted-foreground capitalize whitespace-nowrap">{todayLabel}</p>
+              <p className="w-full flex items-center gap-2 text-xs xl:text-sm text-foreground/80 break-words"><Clock className="h-3.5 w-3.5 shrink-0" />{D.tz}: {tz || Intl.DateTimeFormat().resolvedOptions().timeZone}</p>
             </div>
             <div className="flex-1 min-h-0 overflow-y-auto px-4 py-2.5">
               {appts.isPending ? (
@@ -295,20 +295,20 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
                         <button
                           onClick={() => navigate(`/calendar?appointmentId=${a.id}`)}
                           className={cn(
-                            "w-full text-left flex items-center gap-3 rounded-xl border px-3 py-2 transition-colors",
+                            "w-full text-left flex items-center gap-3 rounded-xl border px-3 py-1.5 transition-colors",
                             state === "current" && "border-primary/50 bg-primary-soft border-l-4 border-l-primary",
-                            state === "past" && "border-transparent bg-muted/60",
-                            state === "upcoming" && "border-border bg-card hover:bg-muted/40",
+                            state === "past" && "border-transparent bg-muted/70",
+                            state === "upcoming" && "border-transparent border-l-4 border-l-warning bg-muted/40 hover:bg-muted/70",
                           )}
                         >
                           <div className="w-[7.5rem] shrink-0">
-                            <p className={cn("text-sm font-semibold tabular-nums whitespace-nowrap", state === "past" ? "text-muted-foreground" : "text-foreground")}>{fmtMin(start)} – {fmtMin(end)}</p>
+                            <p className={cn("text-sm xl:text-base font-bold tabular-nums whitespace-nowrap", state === "past" ? "text-muted-foreground" : "text-foreground")}>{fmtMin(start)} – {fmtMin(end)}</p>
                             {state === "current" && <span className="inline-flex mt-0.5 text-[10px] font-bold uppercase px-2 py-0.5 rounded-md bg-primary text-primary-foreground">{D.now}</span>}
                           </div>
-                          <div className={cn("h-8 w-8 rounded-full flex items-center justify-center shrink-0", isGroup ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground")}><Users className="h-4 w-4" /></div>
+                          <div className={cn("h-9 w-9 rounded-full flex items-center justify-center shrink-0", isGroup ? "bg-primary/10 text-primary" : "bg-accent-soft text-state-confirmed")}><Users className="h-4 w-4" /></div>
                           <div className="flex-1 min-w-0">
-                            <p className="text-sm font-semibold text-foreground truncate">{title}</p>
-                            <p className="text-xs text-muted-foreground truncate">{a.services?.name ?? "—"}</p>
+                            <p className="text-sm font-bold text-foreground truncate">{title}</p>
+                            <p className="text-xs text-foreground/80 truncate">{a.services?.name ?? "—"}</p>
                           </div>
                           {a.status === "completed" && (
                             <span title={D.completed} className="h-6 w-6 rounded-full bg-muted-foreground/70 text-background flex items-center justify-center shrink-0"><Check className="h-3.5 w-3.5" /></span>
@@ -321,7 +321,7 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
               )}
             </div>
             {todaySessions.length > 0 && (
-              <div className="px-4 py-2 border-t border-border flex items-center justify-between gap-3 shrink-0">
+              <div className="px-4 pb-3 pt-2 flex items-center justify-between gap-3 shrink-0">
                 <button onClick={() => navigate("/calendar")} className="inline-flex items-center gap-2 rounded-xl bg-primary/10 text-primary px-3 py-1.5 text-sm font-semibold hover:bg-primary/15">
                   <CalendarDays className="h-4 w-4" /> {D.openCalendar} <ArrowRight className="h-4 w-4" />
                 </button>
@@ -329,8 +329,8 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
                   <span className="tabular-nums">{fill(D.shown, { a: winStart + 1, b: winStart + visible.length, n: todaySessions.length })}</span>
                   {todaySessions.length > SCHEDULE_WINDOW && (
                     <>
-                      <button aria-label={D.earlier} disabled={winStart === 0} onClick={() => setManual(Math.max(0, winStart - 1))} className="h-8 w-8 rounded-lg flex items-center justify-center hover:bg-muted disabled:opacity-40"><ChevronUp className="h-4 w-4" /></button>
-                      <button aria-label={D.later} disabled={winStart >= maxStart} onClick={() => setManual(Math.min(maxStart, winStart + 1))} className="h-8 w-8 rounded-lg flex items-center justify-center hover:bg-muted disabled:opacity-40"><ChevronDown className="h-4 w-4" /></button>
+                      <button aria-label={D.earlier} disabled={winStart === 0} onClick={() => setManual(Math.max(0, winStart - 1))} className="h-10 w-10 rounded-full flex items-center justify-center hover:bg-muted disabled:opacity-40"><ChevronUp className="h-4 w-4" /></button>
+                      <button aria-label={D.later} disabled={winStart >= maxStart} onClick={() => setManual(Math.min(maxStart, winStart + 1))} className="h-10 w-10 rounded-full flex items-center justify-center hover:bg-muted disabled:opacity-40"><ChevronDown className="h-4 w-4" /></button>
                     </>
                   )}
                 </div>
@@ -339,23 +339,26 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
           </Card>
         </div>
 
-        <div className="contents lg:flex lg:flex-col lg:gap-3 lg:min-h-0">
+        <div className="contents lg:flex lg:flex-col lg:gap-4 lg:min-h-0">
           {/* Income this month */}
-          <Card className="order-4 lg:order-none px-4 py-3 shrink-0">
-            <div className="flex items-start justify-between gap-2">
+          <Card className="order-4 lg:order-none px-4 py-3 shrink-0 lg:h-[202px]">
+            <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
                 {headerIcon(Coins, "bg-primary/10 text-primary")}
-                <div className="min-w-0"><h2 className="text-base font-semibold text-foreground leading-tight">{D.income}</h2><p className="text-xs text-muted-foreground">{rangeLabel}</p></div>
+                <div className="min-w-0"><h2 className="text-lg xl:text-xl font-bold tracking-tight text-foreground leading-tight">{D.income}</h2><p className="text-xs text-muted-foreground">{rangeLabel}</p></div>
               </div>
+              <button onClick={() => navigate("/finances")} className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-primary text-primary-foreground px-2.5 py-2 text-xs font-semibold hover:opacity-90">
+                {D.finances} <ArrowRight className="h-3.5 w-3.5" />
+              </button>
             </div>
             {appts.isPending || incomeQ.isPending ? <Skeleton className="mt-3 h-14 w-full" /> : incomeQ.error ? (
               <div className="mt-3"><SectionError text={D.error} retryLabel={D.retry} retry={() => incomeQ.refetch()} /></div>
             ) : (
               <>
-                <p className="mt-2 text-2xl font-bold tabular-nums text-foreground whitespace-nowrap">{money(expectedIncome)}</p>
+                <p className="mt-3 text-[30px] font-bold leading-tight tabular-nums text-foreground whitespace-nowrap">{money(expectedIncome)}</p>
                 <p className="text-xs text-muted-foreground">{D.expected}</p>
                 {progress !== null && (
-                  <div role="progressbar" aria-label={D.income} aria-valuenow={Math.min(100, progress)} aria-valuemin={0} aria-valuemax={100} className="mt-2 h-2 w-full overflow-hidden rounded-full bg-muted">
+                  <div role="progressbar" aria-label={D.income} aria-valuenow={Math.min(100, progress)} aria-valuemin={0} aria-valuemax={100} className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-muted">
                     <div className="h-full rounded-full bg-success" style={{ width: `${Math.max(0, Math.min(100, progress))}%` }} />
                   </div>
                 )}
@@ -364,21 +367,19 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
                 </p>
               </>
             )}
-            <button onClick={() => navigate("/finances")} className="mt-2.5 w-full inline-flex items-center justify-center gap-2 rounded-xl bg-primary text-primary-foreground px-3 py-2 text-sm font-semibold hover:opacity-90">
-              {D.finances} <ArrowRight className="h-4 w-4" />
-            </button>
+
           </Card>
 
           {/* Needs attention */}
           <Card id="needs-attention" className="order-3 lg:order-none flex flex-col lg:flex-1 lg:min-h-0 overflow-hidden scroll-mt-20">
-            <div className="px-4 py-3 flex items-center gap-2.5 border-b border-border shrink-0">
+            <div className="px-4 pt-3 pb-2 flex items-center gap-2.5 shrink-0">
               {headerIcon(Bell, "bg-primary/10 text-primary")}
-              <h2 className="text-base font-semibold text-foreground flex-1">{D.attention}</h2>
+              <h2 className="text-lg xl:text-xl font-bold tracking-tight text-foreground flex-1">{D.attention}</h2>
               {!attentionPending && !attentionError && categories.length > 0 && (
                 <span className="h-6 min-w-6 px-2 rounded-full bg-primary text-primary-foreground text-xs font-bold flex items-center justify-center tabular-nums">{categories.length}</span>
               )}
             </div>
-            <div className="flex-1 min-h-0 flex flex-col p-2.5 gap-2 overflow-y-auto">
+            <div className="flex-1 min-h-0 flex flex-col px-3 pb-3 pt-1 gap-2 overflow-y-auto">
               {attentionPending ? [0, 1, 2].map((i) => <Skeleton key={i} className="h-14 w-full rounded-xl" />) : attentionError ? (
                 <SectionError text={D.error} retryLabel={D.retry} />
               ) : categories.length === 0 ? (
@@ -390,16 +391,16 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
               ) : categories.map((c) => {
                 const open = openKey === c.key;
                 return (
-                  <div key={c.key} className={cn("rounded-xl border border-border flex flex-col", open && "min-h-0 shrink")}>
+                  <div key={c.key} className={cn("dashboard-attention-row rounded-2xl flex flex-col", open && "min-h-0 shrink")}>
                     <button
                       aria-expanded={open}
                       aria-controls={`att-${c.key}`}
                       onClick={() => setOpenKey(open ? null : c.key)}
-                      className="w-full text-left flex items-center gap-2.5 px-3 py-2.5 hover:bg-muted/40 rounded-xl shrink-0"
+                      className="w-full text-left flex items-center gap-2.5 px-3 py-3 hover:bg-muted/40 rounded-2xl shrink-0"
                     >
-                      <div className={cn("h-8 w-8 rounded-lg flex items-center justify-center shrink-0", c.tone)}><c.icon className="h-4 w-4" /></div>
+                      <div className={cn("h-10 w-10 rounded-full flex items-center justify-center shrink-0", c.tone)}><c.icon className="h-4 w-4" /></div>
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm font-semibold text-foreground leading-tight">{c.title} <span className="ml-1 inline-flex px-1.5 rounded-md bg-muted text-xs tabular-nums">{c.count}</span></p>
+                        <p className="text-sm xl:text-base font-bold tracking-tight text-foreground leading-tight">{c.title} <span className="ml-1 inline-flex px-2 rounded-full bg-muted text-xs tabular-nums">{c.count}</span></p>
                         <p className="text-xs text-muted-foreground leading-snug">{c.sub}</p>
                       </div>
                       <ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform shrink-0", open && "rotate-180")} />

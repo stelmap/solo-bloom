@@ -209,3 +209,7 @@ Implementation delegated to the separate “Real interactive product experience�
 - [ ] In-app plan/period change applied at next renewal (approved policy) — needs a scheduled renewal-time switch; not built yet.
 - [x] Groups spec: type, instructions, capacity, price, absence rule, publication link, applications/waitlist/transfer, copy, archive, logical delete, supervision participation, participant emails (6 languages).
 - [ ] Groups: file uploads for materials (currently https links only); "application received" email to anonymous applicants not sent (abuse risk) — on-screen confirmation instead.
+
+## Dashboard reference styling — December 14, 2026
+- [x] Apply the supplied reference’s two-column proportions, light cards, typography and orange accents without changing calculations.
+- [x] Check signed-in laptop, compact desktop, phone and tablet views; retain all six language dictionaries.
