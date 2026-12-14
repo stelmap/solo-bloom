@@ -1,183 +1,112 @@
-import { bookingShareUrl } from "@/lib/therapistProfile";
-import { MonthlyIncomeSummary } from "@/components/dashboard/MonthlyIncomeSummary";
-import { useEffect } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  ArrowRight, ChevronLeft, ChevronRight, CalendarDays, Bell, Clock,
-  Receipt, FileSignature, Users, DollarSign, Percent, BarChart3, Info, AlertCircle,
-  CheckCircle2, CalendarClock, Wallet, Briefcase, Link2, UserPlus, Check, Sparkles,
+  ArrowRight, BarChart3, Bell, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronUp, Clock, Coins,
+  ClipboardCheck, Inbox, Link2, Percent, Users, Wallet, CreditCard,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { practiceClock, calendarDate } from "@/lib/calendarClock";
-import { QueryFeedback } from "@/components/QueryFeedback";
 import { useLanguage } from "@/i18n/LanguageContext";
+import { dashboardText, fill } from "@/i18n/dashboardText";
 import { useCurrency } from "@/hooks/useCurrency";
-import { useAppointments, useAllIncome, useProfile, useClients, useServices, useWorkingSchedule, useExpectedPayments } from "@/hooks/useData";
+import { useAppointments, useAllIncome, useProfile, useClients, useServices, useExpectedPayments } from "@/hooks/useData";
+import { useBookingRequests } from "@/hooks/useBookingInbox";
+import { usePrepaidSummaries } from "@/hooks/usePrepaidSessions";
 import { unpaidPaymentRows } from "@/lib/unpaidPaymentRows";
-import { useBookingLink, usePracticeProfileStatus } from "@/hooks/usePracticeProfile";
+import { useBookingLink } from "@/hooks/usePracticeProfile";
+import { bookingShareUrl } from "@/lib/therapistProfile";
 import { toast } from "@/hooks/use-toast";
 import { formatScheduledTime } from "@/lib/timeFormat";
-import { useNeedsAttention } from "@/hooks/useNeedsAttention";
+import { Skeleton } from "@/components/ui/skeleton";
+import { autoWindowStart, firstName, greetingPart, incomeProgress, scheduleState, SCHEDULE_WINDOW } from "@/lib/dashboardSchedule";
 
-const PAID_STATUSES = new Set(["paid_now", "paid_in_advance", "paid_from_prepayment"]);
+type Props = { stats: any; onOpenWidget: (widget: string, path: string) => void };
 
-
-type Props = {
-  stats: any;
-  clientsWithoutNextSessionCount: number;
-  onOpenWidget: (widget: string, path: string) => void;
-};
-
-function pad(n: number) {
-  return n.toString().padStart(2, "0");
-}
-
+const pad = (n: number) => n.toString().padStart(2, "0");
 /** Wall-clock minutes of a stored appointment (stored as UTC wall clock). */
-function aptMinutes(iso: string) {
-  const d = new Date(iso);
-  return d.getUTCHours() * 60 + d.getUTCMinutes();
+const aptMinutes = (iso: string) => { const d = new Date(iso); return d.getUTCHours() * 60 + d.getUTCMinutes(); };
+
+function Card({ className, children, id }: { className?: string; children: ReactNode; id?: string }) {
+  return <section id={id} className={cn("bg-card border border-border rounded-[20px] shadow-card min-w-0", className)}>{children}</section>;
 }
 
-export function UnifiedDashboard({ stats, clientsWithoutNextSessionCount, onOpenWidget }: Props) {
-  const { t, lang } = useLanguage();
+function SectionError({ text, retryLabel, retry }: { text: string; retryLabel: string; retry?: () => void }) {
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+      <span>{text}</span>
+      {retry && <button onClick={retry} className="font-semibold underline">{retryLabel}</button>}
+    </div>
+  );
+}
+
+export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
+  const { lang } = useLanguage();
+  const D = dashboardText(lang);
   const { symbol: cs } = useCurrency();
+  const money = (n: number) => `${cs}${Number(n || 0).toLocaleString(lang)}`;
   const navigate = useNavigate();
   const { data: profile } = useProfile();
-  const { data: allAppointments = [], isPending: appointmentsPending, error: appointmentsError, refetch: retryAppointments } = useAppointments();
-  const { data: allClients = [] } = useClients();
+  const appts = useAppointments();
+  const allAppointments = (appts.data ?? []) as any[];
+  const clientsQ = useClients();
+  const allClients = (clientsQ.data ?? []) as any[];
   const { data: services = [] } = useServices();
-  const { data: workingSchedule = [] } = useWorkingSchedule();
   const { data: bookingLink } = useBookingLink();
+  const requestsQ = useBookingRequests(null);
+  const expectedQ = useExpectedPayments();
+  const { summaries: prepaid } = usePrepaidSummaries();
 
-  // ---- Setup / empty-state flags (presentation only) ----
-  const hasClients = (allClients as any[]).length > 0;
-  const hasServices = (services as any[]).length > 0;
-  const hasWorkingHours = (workingSchedule as any[]).some((d: any) => d.is_working);
+  const use12h = (profile as any)?.time_format === "12h";
+  const tz = (profile as any)?.timezone as string | undefined;
+  const [clockInstant, setClockInstant] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setClockInstant(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const clock = practiceClock(tz, clockInstant);
+  const todayKey = clock.dateKey;
+  const nowMin = clock.minutes;
+  const base = calendarDate(`${todayKey}T00:00:00Z`);
+  const monthEnd = new Date(base.getFullYear(), base.getMonth() + 1, 0);
+  const monthKey = `${base.getFullYear()}-${pad(base.getMonth() + 1)}`;
+
+  const incomeQ = useAllIncome(`${monthKey}-01`, `${monthKey}-${pad(monthEnd.getDate())}`);
+
+  const fmt = (opts: Intl.DateTimeFormatOptions, d: Date) => { try { return new Intl.DateTimeFormat(lang, opts).format(d); } catch { return d.toDateString(); } };
+  const rangeLabel = `${fmt({ day: "numeric", month: "long" }, new Date(base.getFullYear(), base.getMonth(), 1))} – ${fmt({ day: "numeric", month: "long" }, monthEnd)}`;
+  const todayLabel = fmt({ weekday: "short", day: "numeric", month: "long" }, base);
+  const shortDate = (iso?: string | null) => iso ? fmt({ day: "numeric", month: "short", timeZone: "UTC" }, new Date(iso)) : "";
+
+  const name = firstName((profile as any)?.full_name);
+  const greeting = `${D[greetingPart(nowMin)]}${name ? `, ${name}` : ""}!`;
+
+  // ---- Booking link (existing public URL) ----
   const bookingHandle = ((bookingLink as any)?.slug || (bookingLink as any)?.token || "") as string;
   const bookingUrl = bookingHandle ? bookingShareUrl(bookingHandle, lang) : "";
-
   const shareBookingLink = () => {
-    if (!bookingUrl) {
-      navigate("/settings/practice");
-      return;
-    }
+    if (!bookingUrl) { navigate("/settings/practice"); return; }
     navigator.clipboard?.writeText(bookingUrl).then(
-      () => toast({ title: t("dashe.linkCopied"), description: bookingUrl }),
+      () => toast({ title: D.copied, description: bookingUrl }),
       () => navigate("/settings/practice"),
     );
   };
 
-
-
-  const [monthOffset, setMonthOffset] = useState(0);
-  const use12h = (profile as any)?.time_format === "12h";
-  const tz = (profile as any)?.timezone as string | undefined;
-
-  const [clockInstant, setClockInstant] = useState(Date.now);
-  useEffect(() => {
-    const timer = window.setInterval(() => setClockInstant(Date.now()), 15_000);
-    return () => window.clearInterval(timer);
-  }, []);
-  const clock = practiceClock(tz, clockInstant);
-  const base = calendarDate(`${clock.dateKey}T00:00:00Z`);
-  const monthStart = new Date(base.getFullYear(), base.getMonth() + monthOffset, 1);
-  const monthEnd = new Date(base.getFullYear(), base.getMonth() + monthOffset + 1, 0);
-  const monthKey = `${monthStart.getFullYear()}-${pad(monthStart.getMonth() + 1)}`;
-  const isCurrentMonth = monthOffset === 0;
-
-  const monthLabel = useMemo(() => {
-    try {
-      return new Intl.DateTimeFormat(lang, { month: "long", year: "numeric" }).format(monthStart);
-    } catch {
-      return monthStart.toDateString();
-    }
-  }, [lang, monthKey]);
-
-  const rangeLabel = useMemo(() => {
-    try {
-      const fmt = new Intl.DateTimeFormat(lang, { day: "numeric", month: "long" });
-      return `${fmt.format(monthStart)} – ${fmt.format(monthEnd)}`;
-    } catch {
-      return "";
-    }
-  }, [lang, monthKey]);
-
-  const { data: monthIncomeRows = [] } = useAllIncome(
-    `${monthKey}-01`,
-    `${monthKey}-${pad(monthEnd.getDate())}`,
-  );
-
-  // ---- Today's schedule (therapist local timezone) ----
-  const todayKey = clock.dateKey;
-  const nowMin = clock.minutes;
-
-  const todayLabel = useMemo(() => {
-    try {
-      const [y, m, d] = todayKey.split("-").map(Number);
-      return new Intl.DateTimeFormat(lang, { weekday: "long", day: "numeric", month: "long" })
-        .format(new Date(y, m - 1, d));
-    } catch {
-      return todayKey;
-    }
-  }, [lang, todayKey]);
-
-  const todaySessions = useMemo(() => {
-    const rows = (allAppointments as any[]).filter(
-      (a) => String(a.scheduled_at).slice(0, 10) === todayKey && a.status !== "cancelled",
-    );
-    const map = new Map<string, any>();
-    for (const a of rows) {
-      const key = a.group_session_id ? `g:${a.group_session_id}` : `c:${a.client_id ?? ""}@${a.scheduled_at}`;
-      if (!map.has(key)) map.set(key, a);
-    }
-    return Array.from(map.values()).sort((a, b) => aptMinutes(a.scheduled_at) - aptMinutes(b.scheduled_at));
-  }, [allAppointments, todayKey]);
-
-  const nextSession = useMemo(() => {
-    return todaySessions.find(
-      (a) => a.status !== "completed" && aptMinutes(a.scheduled_at) + Number(a.duration_minutes ?? 60) > nowMin,
-    );
-  }, [todaySessions, nowMin]);
-
-  // ---- Month aggregates ----
-  const monthApts = useMemo(() => {
-    return (allAppointments as any[]).filter((a) => String(a.scheduled_at).slice(0, 7) === monthKey);
-  }, [allAppointments, monthKey]);
-
+  // ---- Month KPIs (existing calculations) ----
+  const monthApts = useMemo(() => allAppointments.filter((a) => String(a.scheduled_at).slice(0, 7) === monthKey), [allAppointments, monthKey]);
   const derived = useMemo(() => {
-    let conducted = 0, planned = 0, cancelled = 0, hours = 0, lostIncome = 0;
-    const unpaid: any[] = [];
+    let conducted = 0, planned = 0, hours = 0;
     const clientIds = new Set<string>();
     for (const a of monthApts) {
       if (a.client_id) clientIds.add(a.client_id);
-      if (a.status === "cancelled") {
-        cancelled++;
-        if (!PAID_STATUSES.has(a.payment_status)) lostIncome += Number(a.price ?? 0);
-        continue;
-      }
-      if (a.status === "completed") {
-        conducted++;
-        hours += Number(a.duration_minutes ?? 60) / 60;
-        if (!PAID_STATUSES.has(a.payment_status)) unpaid.push(a);
-      } else {
-        planned++;
-      }
+      if (a.status === "cancelled") continue;
+      if (a.status === "completed") { conducted++; hours += Number(a.duration_minutes ?? 60) / 60; } else planned++;
     }
-    const unpaidTotal = unpaid.reduce((s, a) => s + Number(a.price ?? 0), 0);
-    return {
-      conducted, planned, cancelled, hours, lostIncome, unpaid, unpaidTotal,
-      clientCount: clientIds.size,
-      totalSessions: conducted + planned,
-    };
+    return { conducted, hours, clientCount: clientIds.size, totalSessions: conducted + planned };
   }, [monthApts]);
+  const capacity = Number(stats?.maxMonthlyCapacity ?? 0);
+  const occupancy = capacity > 0 ? `${Math.round((derived.totalSessions / capacity) * 100)}%` : "—";
 
-  const income = useMemo(
-    () => (monthIncomeRows as any[]).reduce((s, r) => s + Number(r.amount ?? 0), 0),
-    [monthIncomeRows],
-  );
-  // Potential income: value of every non-cancelled meeting this month (paid and unpaid).
+  const income = useMemo(() => ((incomeQ.data ?? []) as any[]).reduce((s, r) => s + Number(r.amount ?? 0), 0), [incomeQ.data]);
   const expectedIncome = useMemo(() => {
     const svc = new Map((services as any[]).map((s: any) => [s.id, Number(s.price ?? 0)]));
     return monthApts.reduce((s: number, a: any) => {
@@ -186,459 +115,325 @@ export function UnifiedDashboard({ stats, clientsWithoutNextSessionCount, onOpen
       return s + (Number.isFinite(price) ? price : 0);
     }, 0);
   }, [monthApts, services]);
-  // Target and Actual are independent: completing/paying a meeting only moves Actual.
-  const progressExact = expectedIncome > 0 ? (income / expectedIncome) * 100 : 0;
-  const progressBar = Math.max(0, Math.min(100, progressExact));
-  const progress = progressExact > 0 && progressExact < 1
-    ? Number(progressExact.toFixed(2))
-    : Math.round(progressExact);
-  const capacity = Number(stats?.maxMonthlyCapacity ?? 0);
-  const occupancy = capacity > 0 ? Math.round((derived.totalSessions / capacity) * 100) : 0;
-  const totalDebt = Number(stats?.outstandingBalance ?? 0);
+  const progress = incomeProgress(income, expectedIncome);
 
-  const { items: attentionItems } = useNeedsAttention(monthKey);
-  // Deep link from the calendar: /dashboard#needs-attention — refresh the
-  // data and scroll the block into view.
-  const attentionQc = useQueryClient();
-  useEffect(() => {
-    if (window.location.hash !== "#needs-attention") return;
-    void attentionQc.invalidateQueries();
-    const id = window.setTimeout(() => {
-      document.getElementById("needs-attention")?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }, 350);
-    return () => window.clearTimeout(id);
-  }, [attentionQc]);
-  const attention = attentionItems.map((a) => ({
-    ...a,
-    onClick: () => onOpenWidget(a.widget, a.path),
-  }));
+  // ---- Today's schedule ----
+  const todaySessions = useMemo(() => {
+    const map = new Map<string, any>();
+    for (const a of allAppointments) {
+      if (String(a.scheduled_at).slice(0, 10) !== todayKey || a.status === "cancelled") continue;
+      const key = a.group_session_id ? `g:${a.group_session_id}` : `c:${a.client_id ?? ""}@${a.scheduled_at}`;
+      if (!map.has(key)) map.set(key, a);
+    }
+    return Array.from(map.values())
+      .map((a) => { const start = aptMinutes(a.scheduled_at); return { a, start, end: start + Number(a.duration_minutes ?? 60) }; })
+      .sort((x, y) => x.start - y.start);
+  }, [allAppointments, todayKey]);
+  const autoStart = autoWindowStart(todaySessions, nowMin);
+  const [manualStart, setManualStart] = useState<number | null>(null);
+  const resumeTimer = useRef<number>();
+  const setManual = (v: number) => {
+    setManualStart(v);
+    window.clearTimeout(resumeTimer.current);
+    resumeTimer.current = window.setTimeout(() => setManualStart(null), 60_000);
+  };
+  useEffect(() => () => window.clearTimeout(resumeTimer.current), []);
+  useEffect(() => { setManualStart(null); }, [todayKey]);
+  const maxStart = Math.max(0, todaySessions.length - SCHEDULE_WINDOW);
+  const winStart = Math.min(manualStart ?? autoStart, maxStart);
+  const visible = todaySessions.slice(winStart, winStart + SCHEDULE_WINDOW);
+  const fmtMin = (m: number) => formatScheduledTime(`2000-01-01T${pad(Math.floor(m / 60) % 24)}:${pad(m % 60)}:00Z`, use12h);
 
-  // Setup suggestions shown when there is nothing urgent — only incomplete steps.
-  const setupSuggestions = [
-    { key: "hours", show: !hasWorkingHours, icon: Clock, title: t("dashe.setupHours"), sub: t("dashe.setupHoursSub"), path: "/settings/practice" },
-    { key: "service", show: !hasServices, icon: Briefcase, title: t("dashe.setupService"), sub: t("dashe.setupServiceSub"), path: "/services" },
-    { key: "clients", show: !hasClients, icon: UserPlus, title: t("dashe.setupClients"), sub: t("dashe.setupClientsSub"), path: "/clients" },
-  ].filter((s) => s.show);
+  // ---- Needs attention ----
+  const nowWall = clock.wallClockMs;
+  const pendingRequests = useMemo(() => ((requestsQ.data ?? []) as any[])
+    .filter((r) => r.status === "pending" || r.status === "needs_linking")
+    .sort((a, b) => String(a.requested_slot_at).localeCompare(String(b.requested_slot_at))), [requestsQ.data]);
 
-
-
-
-  // Same participant-level ledger as Payments → Unpaid, so dashboards never disagree.
-  const { data: expectedDebts = [] } = useExpectedPayments();
-  const ledgerUnpaid = unpaidPaymentRows(expectedDebts as any[]).map(({ debt, remaining }: any) => ({
+  // Same participant-level ledger as Payments → Unpaid; future meetings are not overdue.
+  const unpaid = useMemo(() => unpaidPaymentRows((expectedQ.data ?? []) as any[]).map(({ debt, remaining }: any) => ({
     id: debt.id,
-    appointment_id: debt.appointment_id,
     name: debt.clients?.name ?? debt.group_sessions?.groups?.name ?? "—",
-    service: (debt as any).appointments?.services?.name || "—",
     scheduled_at: debt.scheduled_at ?? debt.appointments?.scheduled_at ?? debt.group_sessions?.appointments?.scheduled_at ?? null,
-    remaining,
-  }));
-  const unpaidTotalAll = Math.round(ledgerUnpaid.reduce((s, r) => s + r.remaining, 0) * 100) / 100;
-  const recentUnpaid = ledgerUnpaid
-    .slice()
-    .sort((a, b) => new Date(b.scheduled_at ?? 0).getTime() - new Date(a.scheduled_at ?? 0).getTime())
-    .slice(0, 5);
+    remaining: Number(remaining) || 0,
+  })).filter((r) => !r.scheduled_at || new Date(r.scheduled_at).getTime() <= nowWall)
+    .sort((a, b) => String(b.scheduled_at ?? "").localeCompare(String(a.scheduled_at ?? ""))), [expectedQ.data, nowWall]);
+  const unpaidTotal = Math.round(unpaid.reduce((s, r) => s + r.remaining, 0) * 100) / 100;
+
+  const noNext = useMemo(() => {
+    const nowIso = new Date().toISOString();
+    const future = new Set<string>();
+    const last = new Map<string, string>();
+    for (const a of allAppointments) {
+      if (!a.client_id || a.status === "cancelled") continue;
+      if (a.scheduled_at > nowIso) future.add(a.client_id);
+      else if (!last.has(a.client_id) || last.get(a.client_id)! < a.scheduled_at) last.set(a.client_id, a.scheduled_at);
+    }
+    return allClients
+      .filter((c) => (c.status ?? "active") === "active" && !future.has(c.id))
+      .map((c) => ({ id: c.id, name: c.name, last: last.get(c.id) ?? null }))
+      .sort((a, b) => String(b.last ?? "").localeCompare(String(a.last ?? "")));
+  }, [allClients, allAppointments]);
+
+  const prepaidEnding = useMemo(() => {
+    const out: { id: string; name: string; balance: number }[] = [];
+    for (const c of allClients) {
+      if (!c.prepaid_sessions_mode || (c.status ?? "active") !== "active") continue;
+      const sm = prepaid.get(c.id);
+      if (sm?.hasTopups && (sm.status === "low" || sm.status === "empty")) out.push({ id: c.id, name: c.name, balance: sm.balance });
+    }
+    return out.sort((a, b) => a.balance - b.balance);
+  }, [allClients, prepaid]);
+
+  type Row = { id: string; title: string; meta: string; amount?: string; onClick: () => void; action?: string };
+  const categories = [
+    {
+      key: "pending", icon: Inbox, tone: "text-destructive bg-destructive/10", title: D.pending, count: pendingRequests.length, sub: D.pendingSub,
+      viewAll: "/booking-inbox?status=pending",
+      rows: pendingRequests.map<Row>((r) => ({
+        id: r.id, title: r.matched_client_name || [r.first_name, r.last_name].filter(Boolean).join(" "),
+        meta: `${shortDate(r.requested_slot_at)}, ${formatScheduledTime(r.requested_slot_at, use12h)}`,
+        onClick: () => onOpenWidget("pending_requests", "/booking-inbox?status=pending"),
+      })),
+    },
+    {
+      key: "unpaid", icon: Wallet, tone: "text-warning bg-warning/15", title: D.unpaid, count: unpaid.length,
+      sub: fill(D.unpaidSub, { n: unpaid.length, amount: money(unpaidTotal) }), viewAll: "/payments?tab=pending&range=all",
+      rows: unpaid.map<Row>((r) => ({ id: r.id, title: r.name, meta: shortDate(r.scheduled_at), amount: money(r.remaining), onClick: () => onOpenWidget("unpaid_sessions", "/payments?tab=pending&range=all") })),
+    },
+    {
+      key: "noNext", icon: Users, tone: "text-primary bg-primary/10", title: D.noNext, count: noNext.length, sub: D.noNextSub,
+      viewAll: "/clients?filter=withoutNextSession",
+      rows: noNext.map<Row>((c) => ({ id: c.id, title: c.name, meta: c.last ? fill(D.lastMeeting, { d: shortDate(c.last) }) : D.noMeetingYet, action: D.schedule, onClick: () => onOpenWidget("clients_without_next_session", `/clients/${c.id}`) })),
+    },
+    {
+      key: "prepaid", icon: CreditCard, tone: "text-primary bg-primary/10", title: D.prepaid, count: prepaidEnding.length,
+      sub: fill(D.prepaidSub, { n: prepaidEnding.length }), viewAll: "/clients?filter=prepaidLow",
+      rows: prepaidEnding.map<Row>((c) => ({ id: c.id, title: c.name, meta: fill(D.left, { n: c.balance }), onClick: () => onOpenWidget("prepaid_low", `/clients/${c.id}`) })),
+    },
+  ].filter((c) => c.count > 0);
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const attentionPending = appts.isPending || clientsQ.isPending || requestsQ.isPending || expectedQ.isPending;
+  const attentionError = appts.error || clientsQ.error || requestsQ.error || expectedQ.error;
+
+  const kpis = [
+    { icon: CalendarDays, value: String(derived.conducted), label: D.meetings, sub: derived.totalSessions > 0 ? fill(D.ofPlanned, { n: derived.totalSessions }) : undefined },
+    { icon: Users, value: String(derived.clientCount), label: D.clients },
+    { icon: Clock, value: `${Number(derived.hours.toFixed(1)).toLocaleString(lang)} ${D.hoursShort}`, label: D.hours },
+    { icon: Percent, value: occupancy, label: D.occupancy },
+  ];
+
+  const headerIcon = (Icon: any, tone = "bg-muted text-muted-foreground") => (
+    <div className={cn("h-9 w-9 rounded-xl flex items-center justify-center shrink-0", tone)}><Icon className="h-4 w-4" /></div>
+  );
 
   return (
-    <div className="space-y-5">
-      {/* Month header */}
-      <div className="bg-card border border-border rounded-[20px] px-5 sm:px-7 py-5 shadow-card">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-4 min-w-0">
-            <button
-              type="button"
-              aria-label={t("common.previous")}
-              onClick={() => setMonthOffset((v) => v - 1)}
-              className="h-10 w-10 rounded-xl border border-border flex items-center justify-center text-foreground hover:bg-muted transition-colors shrink-0"
-            >
-              <ChevronLeft className="h-5 w-5" />
-            </button>
-            <div className="min-w-0">
-              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground capitalize truncate">
-                {monthLabel}
-              </h1>
-              <p className="text-muted-foreground mt-0.5 text-xs sm:text-sm">{t("dashu.subtitle")}</p>
-            </div>
-            <button
-              type="button"
-              aria-label={t("common.next")}
-              onClick={() => setMonthOffset((v) => v + 1)}
-              className="h-10 w-10 rounded-xl border border-border flex items-center justify-center text-foreground hover:bg-muted transition-colors shrink-0"
-            >
-              <ChevronRight className="h-5 w-5" />
-            </button>
-          </div>
-          <button
-            onClick={() => navigate("/finances")}
-            className="self-start sm:self-auto inline-flex items-center gap-2 rounded-xl bg-primary text-primary-foreground px-5 py-3 text-sm font-semibold hover:opacity-90 transition-opacity"
-          >
-            {t("dashm.openFinances")} <ArrowRight className="h-4 w-4" />
-          </button>
-        </div>
-      </div>
+    <div className="h-full overflow-y-auto lg:overflow-hidden flex flex-col gap-3">
+      <header className="shrink-0">
+        <h1 className="text-2xl font-bold tracking-tight text-foreground">{greeting}</h1>
+        <p className="text-sm text-muted-foreground">{D.subtitle}</p>
+      </header>
 
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] gap-4 items-start">
-        {/* Left column — independent height */}
-        <div className="flex flex-col gap-4 min-w-0">
-        {/* Left — Today's Schedule */}
-        <section id="today" className="bg-card border border-border rounded-[20px] shadow-card overflow-hidden scroll-mt-24">
-          <div className="px-5 sm:px-6 py-4 flex items-center gap-3 border-b border-border">
-            <div className="h-9 w-9 rounded-xl bg-muted flex items-center justify-center shrink-0">
-              <CalendarDays className="h-4 w-4 text-muted-foreground" />
-            </div>
-            <h2 className="text-lg font-semibold text-foreground">{t("dashu.todaysSchedule")}</h2>
-          </div>
-
-          <div className="px-5 sm:px-6 pt-5 pb-3 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-            <div>
-              <p className="text-xl font-bold text-foreground capitalize">{todayLabel}</p>
-              <p className="text-sm text-muted-foreground">{t("dashu.todaysSessions")}</p>
-            </div>
-            <p className="text-xs text-muted-foreground inline-flex items-center gap-1.5">
-              <Clock className="h-3.5 w-3.5" />
-              {t("dashu.tzNote")}
-            </p>
-          </div>
-
-          <QueryFeedback pending={appointmentsPending} error={appointmentsError} retry={retryAppointments} />
-          <ul className="px-5 sm:px-6 pb-4">
-            {!appointmentsPending && !appointmentsError && todaySessions.length === 0 && (
-              <li className="py-8 flex flex-col items-center text-center gap-3">
-                <div className="h-16 w-16 rounded-2xl bg-primary/10 flex items-center justify-center">
-                  <CalendarDays className="h-7 w-7 text-primary" />
+      <div className="flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,3fr)_minmax(0,1fr)] lg:flex-1 lg:min-h-0">
+        <div className="contents lg:flex lg:flex-col lg:gap-3 lg:min-h-0">
+          {/* Practice this month */}
+          <Card className="order-1 lg:order-none px-4 py-3 shrink-0">
+            <div className="flex items-center gap-3 mb-2">{headerIcon(BarChart3)}<h2 className="text-base font-semibold text-foreground">{D.practice}</h2></div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+              {kpis.map((k) => (
+                <div key={k.label} className="rounded-2xl border border-border px-3 py-2.5 flex flex-col items-center text-center min-w-0">
+                  <div className="h-8 w-8 rounded-full bg-primary/10 text-primary flex items-center justify-center mb-1"><k.icon className="h-4 w-4" /></div>
+                  {appts.isPending || (k.label === D.occupancy && !stats) ? <Skeleton className="h-6 w-12" /> : <p className="text-xl font-bold tabular-nums text-foreground whitespace-nowrap leading-tight">{k.value}</p>}
+                  <p className="text-xs text-muted-foreground leading-snug">{k.label}</p>
+                  {k.sub && !appts.isPending && <p className="text-[11px] text-muted-foreground leading-snug">{k.sub}</p>}
                 </div>
-                <div>
-                  <p className="text-base font-bold text-foreground">{t("dashe.noSessionsTitle")}</p>
-                  <p className="mt-1 text-sm text-muted-foreground max-w-md mx-auto">{t("dashe.noSessionsDesc")}</p>
-                </div>
-                <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto mt-1">
-                  <button
-                    onClick={() => navigate("/calendar")}
-                    className="rounded-xl bg-primary text-primary-foreground px-5 py-2.5 text-sm font-semibold hover:opacity-90 transition-opacity"
-                  >
-                    {t("dashe.openCalendar")}
-                  </button>
-                  <button
-                    onClick={shareBookingLink}
-                    className="inline-flex items-center justify-center gap-2 rounded-xl border border-border px-5 py-2.5 text-sm font-semibold text-foreground hover:bg-muted transition-colors"
-                  >
-                    <Link2 className="h-4 w-4" />
-                    {t("dashe.shareBooking")}
-                  </button>
-                </div>
-              </li>
-            )}
+              ))}
+            </div>
+            {appts.error && <div className="mt-2"><SectionError text={D.error} retryLabel={D.retry} retry={() => appts.refetch()} /></div>}
+          </Card>
 
-            {todaySessions.map((a) => {
-              const isNext = nextSession?.id === a.id;
-              const isPaid = PAID_STATUSES.has(a.payment_status);
-              // Group sessions must show the group name (as the calendar does),
-              // not the first participant that happens to be joined on the row.
-              const name = (a.group_session_id
-                ? a.group_sessions?.groups?.name ?? a.clients?.name
-                : a.clients?.name ?? a.group_sessions?.groups?.name) ?? "—";
-              const meta = `${a.services?.name ?? "—"} · ${a.duration_minutes ?? 60} ${t("common.min")}`;
-              return (
-                <li key={a.id} className="flex gap-4">
-                  <div className="w-14 shrink-0 pt-4 text-sm font-semibold tabular-nums text-foreground">
-                    {formatScheduledTime(a.scheduled_at, use12h)}
+          {/* Today's schedule */}
+          <Card id="today" className="order-2 lg:order-none flex flex-col lg:flex-1 lg:min-h-0 overflow-hidden">
+            <div className="px-4 py-3 flex items-center gap-3 border-b border-border shrink-0">
+              {headerIcon(CalendarDays)}
+              <div className="min-w-0 flex-1">
+                <h2 className="text-base font-semibold text-foreground">{D.today}</h2>
+                <p className="text-xs text-muted-foreground truncate">{D.tz}: {tz || Intl.DateTimeFormat().resolvedOptions().timeZone}</p>
+              </div>
+              <p className="text-sm font-semibold text-muted-foreground capitalize whitespace-nowrap">{todayLabel}</p>
+            </div>
+            <div className="flex-1 min-h-0 overflow-y-auto px-4 py-2.5">
+              {appts.isPending ? (
+                <div className="space-y-2">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-12 w-full rounded-xl" />)}</div>
+              ) : appts.error ? (
+                <SectionError text={D.error} retryLabel={D.retry} retry={() => appts.refetch()} />
+              ) : todaySessions.length === 0 ? (
+                <div className="h-full flex flex-col items-center justify-center text-center gap-3 py-6">
+                  <div className="h-16 w-16 rounded-full bg-primary/10 flex items-center justify-center"><CalendarDays className="h-7 w-7 text-primary" /></div>
+                  <div>
+                    <p className="text-base font-bold text-foreground">{D.emptyTitle}</p>
+                    <p className="mt-1 text-sm text-muted-foreground max-w-md mx-auto">{D.emptyDesc}</p>
                   </div>
-                  <div className="relative flex flex-col items-center shrink-0">
-                    <span className="absolute top-0 bottom-0 w-px bg-border" />
-                    <span
-                      className={cn(
-                        "relative mt-[22px] h-2.5 w-2.5 rounded-full",
-                        isNext ? "bg-primary" : isPaid ? "bg-success" : "bg-muted-foreground/40",
-                      )}
-                    />
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <button onClick={() => navigate("/calendar")} className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary text-primary-foreground px-5 py-2.5 text-sm font-semibold hover:opacity-90">
+                      {D.openCalendar} <ArrowRight className="h-4 w-4" />
+                    </button>
+                    <button onClick={shareBookingLink} className="inline-flex items-center justify-center gap-2 rounded-xl border border-border px-5 py-2.5 text-sm font-semibold text-foreground hover:bg-muted">
+                      <Link2 className="h-4 w-4" /> {D.share}
+                    </button>
                   </div>
-                  <div className="flex-1 min-w-0 py-2">
-                    {isNext ? (
-                      <div className="rounded-2xl border border-primary/40 bg-primary-soft px-4 py-3.5 flex flex-col sm:flex-row sm:items-center gap-3">
-                        <div className="min-w-0 flex-1">
-                          <span className="inline-flex text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-primary/15 text-primary">
-                            {t("dashu.next")}
-                          </span>
-                          <p className="mt-1.5 text-base font-bold text-foreground truncate">{name}</p>
-                          <p className="text-xs text-muted-foreground truncate">{meta}</p>
-                          <span
-                            className={cn(
-                              "inline-flex mt-2 text-[11px] font-semibold px-2.5 py-1 rounded-full",
-                              isPaid ? "bg-success/15 text-success" : "bg-card border border-border text-muted-foreground",
-                            )}
-                          >
-                            {isPaid ? t("payment.paid") : t("ops.unpaid")}
-                          </span>
-                        </div>
+                </div>
+              ) : (
+                <ul className="space-y-1.5" onPointerDown={() => manualStart !== null && setManual(manualStart)}>
+                  {visible.map(({ a, start, end }) => {
+                    const state = scheduleState({ start, end }, nowMin);
+                    const isGroup = !!a.group_session_id;
+                    const groupName = a.group_sessions?.groups?.name ?? a.canonical_group_sessions?.[0]?.groups?.name;
+                    const title = (isGroup ? (groupName ? `${D.group}: ${groupName}` : a.clients?.name) : a.clients?.name ?? groupName) ?? "—";
+                    return (
+                      <li key={a.id}>
                         <button
                           onClick={() => navigate(`/calendar?appointmentId=${a.id}`)}
-                          className="shrink-0 rounded-xl bg-primary text-primary-foreground px-5 py-3 text-sm font-semibold hover:opacity-90 transition-opacity"
-                        >
-                          {t("dashu.openSession")}
-                        </button>
-                      </div>
-                    ) : (
-                      <div
-                        onClick={() => navigate(`/calendar?appointmentId=${a.id}`)}
-                        className="flex items-center gap-3 py-2 pr-1 cursor-pointer border-b border-border/70 last:border-0"
-                      >
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm font-semibold text-foreground truncate">{name}</p>
-                          <p className="text-xs text-muted-foreground truncate">{meta}</p>
-                        </div>
-                        <span
                           className={cn(
-                            "shrink-0 text-[11px] font-semibold px-3 py-1 rounded-full",
-                            isPaid ? "bg-success/15 text-success" : "bg-muted text-muted-foreground",
+                            "w-full text-left flex items-center gap-3 rounded-xl border px-3 py-2 transition-colors",
+                            state === "current" && "border-primary/50 bg-primary-soft border-l-4 border-l-primary",
+                            state === "past" && "border-transparent bg-muted/60",
+                            state === "upcoming" && "border-border bg-card hover:bg-muted/40",
                           )}
                         >
-                          {isPaid ? t("payment.paid") : t("ops.unpaid")}
-                        </span>
+                          <div className="w-[7.5rem] shrink-0">
+                            <p className={cn("text-sm font-semibold tabular-nums whitespace-nowrap", state === "past" ? "text-muted-foreground" : "text-foreground")}>{fmtMin(start)} – {fmtMin(end)}</p>
+                            {state === "current" && <span className="inline-flex mt-0.5 text-[10px] font-bold uppercase px-2 py-0.5 rounded-md bg-primary text-primary-foreground">{D.now}</span>}
+                          </div>
+                          <div className={cn("h-8 w-8 rounded-full flex items-center justify-center shrink-0", isGroup ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground")}><Users className="h-4 w-4" /></div>
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm font-semibold text-foreground truncate">{title}</p>
+                            <p className="text-xs text-muted-foreground truncate">{a.services?.name ?? "—"}</p>
+                          </div>
+                          {a.status === "completed" && (
+                            <span title={D.completed} className="h-6 w-6 rounded-full bg-muted-foreground/70 text-background flex items-center justify-center shrink-0"><Check className="h-3.5 w-3.5" /></span>
+                          )}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+            {todaySessions.length > 0 && (
+              <div className="px-4 py-2 border-t border-border flex items-center justify-between gap-3 shrink-0">
+                <button onClick={() => navigate("/calendar")} className="inline-flex items-center gap-2 rounded-xl bg-primary/10 text-primary px-3 py-1.5 text-sm font-semibold hover:bg-primary/15">
+                  <CalendarDays className="h-4 w-4" /> {D.openCalendar} <ArrowRight className="h-4 w-4" />
+                </button>
+                <div className="flex items-center gap-1 text-sm text-muted-foreground">
+                  <span className="tabular-nums">{fill(D.shown, { a: winStart + 1, b: winStart + visible.length, n: todaySessions.length })}</span>
+                  {todaySessions.length > SCHEDULE_WINDOW && (
+                    <>
+                      <button aria-label={D.earlier} disabled={winStart === 0} onClick={() => setManual(Math.max(0, winStart - 1))} className="h-8 w-8 rounded-lg flex items-center justify-center hover:bg-muted disabled:opacity-40"><ChevronUp className="h-4 w-4" /></button>
+                      <button aria-label={D.later} disabled={winStart >= maxStart} onClick={() => setManual(Math.min(maxStart, winStart + 1))} className="h-8 w-8 rounded-lg flex items-center justify-center hover:bg-muted disabled:opacity-40"><ChevronDown className="h-4 w-4" /></button>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+          </Card>
+        </div>
+
+        <div className="contents lg:flex lg:flex-col lg:gap-3 lg:min-h-0">
+          {/* Income this month */}
+          <Card className="order-4 lg:order-none px-4 py-3 shrink-0">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                {headerIcon(Coins, "bg-primary/10 text-primary")}
+                <div className="min-w-0"><h2 className="text-base font-semibold text-foreground leading-tight">{D.income}</h2><p className="text-xs text-muted-foreground">{rangeLabel}</p></div>
+              </div>
+            </div>
+            {appts.isPending || incomeQ.isPending ? <Skeleton className="mt-3 h-14 w-full" /> : incomeQ.error ? (
+              <div className="mt-3"><SectionError text={D.error} retryLabel={D.retry} retry={() => incomeQ.refetch()} /></div>
+            ) : (
+              <>
+                <p className="mt-2 text-2xl font-bold tabular-nums text-foreground whitespace-nowrap">{money(expectedIncome)}</p>
+                <p className="text-xs text-muted-foreground">{D.expected}</p>
+                {progress !== null && (
+                  <div role="progressbar" aria-label={D.income} aria-valuenow={Math.min(100, progress)} aria-valuemin={0} aria-valuemax={100} className="mt-2 h-2 w-full overflow-hidden rounded-full bg-muted">
+                    <div className="h-full rounded-full bg-success" style={{ width: `${Math.max(0, Math.min(100, progress))}%` }} />
+                  </div>
+                )}
+                <p className="mt-1.5 text-xs text-muted-foreground tabular-nums">
+                  <span className="font-semibold text-foreground">{money(income)}</span> {D.received}{progress !== null && ` · ${progress}% ${D.ofExpected}`}
+                </p>
+              </>
+            )}
+            <button onClick={() => navigate("/finances")} className="mt-2.5 w-full inline-flex items-center justify-center gap-2 rounded-xl bg-primary text-primary-foreground px-3 py-2 text-sm font-semibold hover:opacity-90">
+              {D.finances} <ArrowRight className="h-4 w-4" />
+            </button>
+          </Card>
+
+          {/* Needs attention */}
+          <Card id="needs-attention" className="order-3 lg:order-none flex flex-col lg:flex-1 lg:min-h-0 overflow-hidden scroll-mt-20">
+            <div className="px-4 py-3 flex items-center gap-2.5 border-b border-border shrink-0">
+              {headerIcon(Bell, "bg-primary/10 text-primary")}
+              <h2 className="text-base font-semibold text-foreground flex-1">{D.attention}</h2>
+              {!attentionPending && !attentionError && categories.length > 0 && (
+                <span className="h-6 min-w-6 px-2 rounded-full bg-primary text-primary-foreground text-xs font-bold flex items-center justify-center tabular-nums">{categories.length}</span>
+              )}
+            </div>
+            <div className="flex-1 min-h-0 flex flex-col p-2.5 gap-2 overflow-y-auto">
+              {attentionPending ? [0, 1, 2].map((i) => <Skeleton key={i} className="h-14 w-full rounded-xl" />) : attentionError ? (
+                <SectionError text={D.error} retryLabel={D.retry} />
+              ) : categories.length === 0 ? (
+                <div className="flex-1 flex flex-col items-center justify-center text-center gap-2 px-3 py-6">
+                  <div className="h-16 w-16 rounded-full bg-primary/10 flex items-center justify-center"><ClipboardCheck className="h-7 w-7 text-primary" /></div>
+                  <p className="text-base font-bold text-foreground">{D.allTitle}</p>
+                  <p className="text-sm text-muted-foreground">{D.allDesc}</p>
+                </div>
+              ) : categories.map((c) => {
+                const open = openKey === c.key;
+                return (
+                  <div key={c.key} className={cn("rounded-xl border border-border flex flex-col", open && "min-h-0 shrink")}>
+                    <button
+                      aria-expanded={open}
+                      aria-controls={`att-${c.key}`}
+                      onClick={() => setOpenKey(open ? null : c.key)}
+                      className="w-full text-left flex items-center gap-2.5 px-3 py-2.5 hover:bg-muted/40 rounded-xl shrink-0"
+                    >
+                      <div className={cn("h-8 w-8 rounded-lg flex items-center justify-center shrink-0", c.tone)}><c.icon className="h-4 w-4" /></div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-semibold text-foreground leading-tight">{c.title} <span className="ml-1 inline-flex px-1.5 rounded-md bg-muted text-xs tabular-nums">{c.count}</span></p>
+                        <p className="text-xs text-muted-foreground leading-snug">{c.sub}</p>
+                      </div>
+                      <ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform shrink-0", open && "rotate-180")} />
+                    </button>
+                    {open && (
+                      <div id={`att-${c.key}`} className="min-h-0 overflow-y-auto border-t border-border">
+                        <ul className="divide-y divide-border">
+                          {c.rows.slice(0, 5).map((r) => (
+                            <li key={r.id}>
+                              <button onClick={r.onClick} className="w-full text-left flex items-center gap-2 px-3 py-2 hover:bg-muted/40">
+                                <div className="flex-1 min-w-0">
+                                  <p className="text-sm font-medium text-foreground break-words">{r.title}</p>
+                                  {r.meta && <p className="text-xs text-muted-foreground">{r.meta}</p>}
+                                </div>
+                                {r.amount && <span className="text-sm font-bold tabular-nums whitespace-nowrap text-foreground">{r.amount}</span>}
+                                {r.action && <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary whitespace-nowrap"><CalendarPlus className="h-3.5 w-3.5" />{r.action}</span>}
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                        {c.count > 5 && (
+                          <button onClick={() => onOpenWidget(`${c.key}_view_all`, c.viewAll)} className="w-full px-3 py-2 text-xs font-semibold text-primary text-left border-t border-border hover:bg-muted/40">
+                            {D.viewAll} ({c.count})
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
-                </li>
-              );
-            })}
-          </ul>
-
-          {todaySessions.length === 0 ? (
-            <div className="px-5 sm:px-6 py-3.5 border-t border-border text-xs text-muted-foreground inline-flex items-center gap-1.5">
-              <Clock className="h-3.5 w-3.5" />
-              {t("dashu.tzNote")}
+                );
+              })}
             </div>
-          ) : todaySessions.length <= 2 ? (
-            <div className="px-5 sm:px-6 py-4 border-t border-border flex flex-col sm:flex-row sm:items-center gap-3">
-              <div className="h-10 w-10 rounded-xl bg-primary/10 flex items-center justify-center shrink-0">
-                <CalendarClock className="h-4 w-4 text-primary" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-semibold text-foreground">{t("dashe.openTimeTitle")}</p>
-                <p className="text-xs text-muted-foreground">{t("dashe.openTimeSub")}</p>
-              </div>
-              <div className="flex flex-col sm:flex-row gap-2 shrink-0">
-                <button
-                  onClick={() => navigate("/calendar")}
-                  className="rounded-xl border border-border px-4 py-2 text-xs font-semibold text-foreground hover:bg-muted transition-colors"
-                >
-                  {t("dashe.openCalendar")}
-                </button>
-                <button
-                  onClick={shareBookingLink}
-                  className="rounded-xl border border-border px-4 py-2 text-xs font-semibold text-foreground hover:bg-muted transition-colors"
-                >
-                  {t("dashe.shareBooking")}
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="px-5 sm:px-6 py-4 border-t border-border flex gap-4">
-              <span className="w-14 shrink-0 text-sm text-muted-foreground">—</span>
-              <div>
-                <p className="text-sm font-semibold text-foreground">{t("dashu.noMore")}</p>
-                <p className="text-xs text-muted-foreground">{t("dashu.noMoreSub")}</p>
-              </div>
-            </div>
-          )}
-
-        </section>
-
-        <section className="bg-card border border-border rounded-[20px] shadow-card px-5 sm:px-6 py-5">
-          <div className="flex items-center gap-3 mb-4">
-            <div className="h-9 w-9 rounded-xl bg-muted flex items-center justify-center">
-              <BarChart3 className="h-4 w-4 text-muted-foreground" />
-            </div>
-            <h2 className="text-base font-semibold text-foreground">{t("dashm.practiceThisMonth")}</h2>
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-            <StatTile icon={CalendarDays} tone="info" value={String(derived.conducted)} label={t("dashm.sessions")} sub={t("dashm.ofPlanned", { count: derived.totalSessions })} />
-            <StatTile icon={Users} tone="info" value={String(derived.clientCount)} label={t("dashm.clients")} sub={t("dashm.activeShort")} />
-            <StatTile icon={Clock} tone="info" value={`${derived.hours.toFixed(1)} ${t("dashm.hoursShort")}`} label={t("dashm.therapy")} sub={t("dashm.conductedShort")} />
-            <StatTile icon={DollarSign} tone="success" value={`${cs}${income.toLocaleString()}`} label={t("dashm.income")} sub={t("dashm.received")} />
-            <StatTile icon={Percent} tone="warning" value={`${occupancy}%`} label={t("dashm.occupancy")} sub={t("dashm.thisMonthShort")} />
-          </div>
-          {derived.totalSessions === 0 && derived.clientCount === 0 && income === 0 && (
-            <p className="mt-4 text-xs text-muted-foreground text-center">{t("dashe.practiceHint")}</p>
-          )}
-        </section>
-
-
-        <div className="px-2 py-2 text-xs text-muted-foreground space-y-1">
-          <p className="inline-flex items-start gap-1.5">
-            <Info className="h-3.5 w-3.5 mt-0.5 shrink-0" />
-            {t("dashu.paidNote1")}
-          </p>
-          <p className="pl-5">{t("dashu.paidNote2")}</p>
-        </div>
-        </div>
-
-        {/* Right — finance widgets */}
-        <div className="space-y-4">
-          <section id="needs-attention" className="scroll-mt-20 bg-card border border-border rounded-[20px] shadow-card overflow-hidden">
-            <div className="px-5 py-4 flex items-center gap-3 border-b border-border">
-              <div className="h-9 w-9 rounded-xl bg-primary/10 flex items-center justify-center">
-                <Bell className="h-4 w-4 text-primary" />
-              </div>
-              <h2 className="text-base font-semibold text-foreground">
-                {t("dashm.needsAttention")}*
-                {attention.length > 0 && (
-                  <span className="ml-2 tabular-nums text-muted-foreground">{attention.length}</span>
-                )}
-              </h2>
-            </div>
-            {attention.length === 0 ? (
-              <div>
-                <div className="m-4 rounded-2xl border border-success/30 bg-success/10 px-4 py-4 flex items-center gap-3">
-                  <CheckCircle2 className="h-6 w-6 text-success shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-foreground">{t("dashe.allCaughtUp")}</p>
-                    <p className="text-xs text-muted-foreground">{t("dashe.allCaughtUpSub")}</p>
-                  </div>
-                </div>
-                {setupSuggestions.length > 0 && (
-                  <ul className="divide-y divide-border border-t border-border">
-                    {setupSuggestions.map((s) => (
-                      <li
-                        key={s.key}
-                        onClick={() => navigate(s.path)}
-                        className="group flex items-center gap-3 px-5 py-3.5 cursor-pointer hover:bg-muted/50 transition-colors"
-                      >
-                        <div className="h-9 w-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                          <s.icon className="h-4 w-4" />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm font-semibold text-foreground truncate">{s.title}</p>
-                          <p className="text-xs text-muted-foreground truncate">{s.sub}</p>
-                        </div>
-                        <ChevronRight className="h-4 w-4 text-muted-foreground/40 group-hover:text-foreground transition-colors" />
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-
-            ) : (
-              <ul className="divide-y divide-border">
-                {attention.map((a) => (
-                  <li
-                    key={a.key}
-                    onClick={a.onClick}
-                    className="group flex items-center gap-3 px-5 py-3.5 cursor-pointer hover:bg-muted/50 transition-colors"
-                  >
-                    <div className={cn(
-                      "h-9 w-9 rounded-xl flex items-center justify-center shrink-0",
-                      a.tone === "warning" && "bg-warning/15 text-warning",
-                      a.tone === "danger" && "bg-destructive/10 text-destructive",
-                      a.tone === "info" && "bg-primary/10 text-primary",
-                      a.tone === "muted" && "bg-muted text-muted-foreground",
-                    )}>
-                      <a.icon className="h-4 w-4" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-semibold text-foreground truncate">{a.title}</p>
-                      <p className="text-xs text-muted-foreground truncate">{a.sub}</p>
-                    </div>
-                    <ChevronRight className="h-4 w-4 text-muted-foreground/40 group-hover:text-foreground transition-colors" />
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-
-          <section className="bg-card border border-border rounded-[20px] shadow-card overflow-hidden">
-            <div className="px-5 py-4 flex items-center justify-between gap-2 border-b border-border">
-              <h2 className="text-base font-semibold text-foreground">{t("dashm.recentUnpaid")}*</h2>
-              <button
-                onClick={() => onOpenWidget("recent_unpaid_view_all", "/payments?tab=pending&range=all")}
-                className="text-xs font-semibold text-primary inline-flex items-center gap-1 hover:opacity-80 whitespace-nowrap"
-              >
-                {t("dashm.viewAll")} *
-              </button>
-            </div>
-            {recentUnpaid.length === 0 ? (
-              <div className="px-5 py-6 flex items-center gap-4">
-                <div className="h-14 w-14 rounded-2xl bg-success/10 flex items-center justify-center shrink-0">
-                  <Wallet className="h-6 w-6 text-success" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-foreground">{t("dashe.noUnpaidTitle")}</p>
-                  <p className="text-xs text-muted-foreground mt-0.5">{t("dashe.noUnpaidSub")}</p>
-                </div>
-              </div>
-
-            ) : (
-              <>
-                <ul className="divide-y divide-border">
-                  {recentUnpaid.map((a) => (
-                    <li
-                      key={a.id}
-                      onClick={() => a.appointment_id ? navigate(`/calendar?appointmentId=${a.appointment_id}`) : navigate("/payments?tab=pending&range=all")}
-                      className="flex items-center gap-3 px-5 py-3.5 cursor-pointer hover:bg-muted/50 transition-colors"
-                    >
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-semibold text-foreground truncate">
-                          {a.name}
-                        </p>
-                        <p className="text-xs text-muted-foreground truncate">
-                          {a.service}{a.scheduled_at ? ` · ${new Intl.DateTimeFormat(lang, { day: "2-digit", month: "2-digit" }).format(new Date(a.scheduled_at))}` : ""}
-                        </p>
-                      </div>
-                      <p className="text-sm font-bold tabular-nums text-foreground shrink-0">
-                        {cs}{a.remaining.toLocaleString()}
-                      </p>
-                      <span className="shrink-0 text-[11px] font-semibold px-2.5 py-1 rounded-full border border-destructive/30 text-destructive">
-                        {t("ops.unpaid")}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-                <div className="px-5 py-3.5 border-t border-border flex items-center justify-between">
-                  <span className="text-sm font-semibold text-foreground">{t("dashm.totalDue")}</span>
-                  <span className="text-base font-bold tabular-nums text-foreground">
-                    {cs}{unpaidTotalAll.toLocaleString()}
-                  </span>
-                </div>
-              </>
-            )}
-          </section>
-
-          <section className="bg-card border border-border rounded-[20px] shadow-card px-5 py-5">
-            <MonthlyIncomeSummary expected={expectedIncome} actual={income} symbol={cs} rangeLabel={rangeLabel} onOpen={() => navigate("/finances")} />
-            {unpaidTotalAll > 0 && (
-              <p className="mt-4 text-xs text-muted-foreground inline-flex items-center gap-1.5">
-                <AlertCircle className="h-3.5 w-3.5 text-warning" />
-                {t("dashm.pendingHint", { amount: `${cs}${unpaidTotalAll.toLocaleString()}` })}
-              </p>
-            )}
-
-          </section>
+          </Card>
         </div>
       </div>
-
-
-    </div>
-
-
-  );
-}
-
-function StatTile({ icon: Icon, value, label, sub, tone }: {
-  icon: any; value: string; label: string; sub?: string;
-  tone: "info" | "success" | "warning";
-}) {
-  return (
-    <div className="rounded-2xl border border-border bg-card px-3 py-4 flex flex-col items-center text-center min-w-0">
-      <div className={cn(
-        "h-9 w-9 rounded-full flex items-center justify-center mb-2",
-        tone === "info" && "bg-primary/10 text-primary",
-        tone === "success" && "bg-success/10 text-success",
-        tone === "warning" && "bg-warning/15 text-warning",
-      )}>
-        <Icon className="h-4 w-4" />
-      </div>
-      <p className="text-xl font-bold tabular-nums text-foreground leading-none break-all">{value}</p>
-      <p className="text-[11px] text-muted-foreground mt-2 leading-snug break-words">{label}</p>
-      {sub && <p className="text-[10px] text-muted-foreground leading-snug break-words">{sub}</p>}
     </div>
   );
 }
