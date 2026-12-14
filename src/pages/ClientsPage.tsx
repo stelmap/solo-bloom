@@ -16,7 +16,8 @@ import { ExcelClientImportDialog } from "@/components/clients/ExcelClientImportD
 import { clientImportCopy } from "@/lib/clientExcelImportCopy";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { useClients, useCreateClient, useDeleteClient, useUnarchiveClient, useAppointments } from "@/hooks/useData";
+import { useClients, useCreateClient, useDeleteClient, useUnarchiveClient, useAppointments, useProfile } from "@/hooks/useData";
+import { practiceClock } from "@/lib/calendarClock";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
 import { ArchiveClientDialog } from "@/components/ArchiveClientDialog";
@@ -78,6 +79,7 @@ export default function ClientsPage() {
   })();
 
   const { summaries: prepaidSummaries } = usePrepaidSummaries();
+  const { data: profile } = useProfile();
   const monthFilter = searchParams.get("filter") as "activeThisMonth" | "newThisMonth" | "completedThisMonth" | "droppedThisMonth" | "withoutNextSession" | "prepaidLow" | "prepaidEmpty" | null;
 
   const isThisMonth = (dateStr: string | null | undefined) => {
@@ -132,14 +134,15 @@ export default function ClientsPage() {
 
   const clientsWithFutureSession = useMemo(() => {
     const ids = new Set<string>();
-    const now = new Date().toISOString();
+    // Stored times are practice wall clocks labelled UTC; compare with the practice clock.
+    const now = new Date(practiceClock((profile as any)?.timezone).wallClockMs).toISOString();
     for (const a of appointments as any[]) {
       if (a.status !== "cancelled" && a.scheduled_at > now) {
         ids.add(a.client_id);
       }
     }
     return ids;
-  }, [appointments]);
+  }, [appointments, profile]);
 
   const q = debouncedSearch.trim().toLowerCase();
   const filtered = clients

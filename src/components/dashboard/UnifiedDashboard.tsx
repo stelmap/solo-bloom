@@ -161,7 +161,8 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
   const unpaidTotal = Math.round(unpaid.reduce((s, r) => s + r.remaining, 0) * 100) / 100;
 
   const noNext = useMemo(() => {
-    const nowIso = new Date().toISOString();
+    // Stored times are practice wall clocks labelled UTC; compare with the practice clock.
+    const nowIso = new Date(nowWall).toISOString();
     const future = new Set<string>();
     const last = new Map<string, string>();
     for (const a of allAppointments) {
@@ -173,7 +174,7 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
       .filter((c) => (c.status ?? "active") === "active" && !future.has(c.id))
       .map((c) => ({ id: c.id, name: c.name, last: last.get(c.id) ?? null }))
       .sort((a, b) => String(b.last ?? "").localeCompare(String(a.last ?? "")));
-  }, [allClients, allAppointments]);
+  }, [allClients, allAppointments, nowWall]);
 
   const prepaidEnding = useMemo(() => {
     const out: { id: string; name: string; balance: number }[] = [];
