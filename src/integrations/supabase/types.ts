@@ -1432,6 +1432,7 @@ export type Database = {
           id: string
           is_non_working: boolean
           label: string | null
+          series_id: string | null
           type: string
           updated_at: string
           user_id: string
@@ -1445,6 +1446,7 @@ export type Database = {
           id?: string
           is_non_working?: boolean
           label?: string | null
+          series_id?: string | null
           type?: string
           updated_at?: string
           user_id: string
@@ -1457,6 +1459,7 @@ export type Database = {
           id?: string
           is_non_working?: boolean
           label?: string | null
+          series_id?: string | null
           type?: string
           updated_at?: string
           user_id?: string
@@ -5450,6 +5453,28 @@ export type Database = {
         Args: { p_id: string; p_reason?: string }
         Returns: undefined
       }
+      delete_blocked_time_series: {
+        Args: { p_block_id: string; p_scope: string }
+        Returns: {
+          created_at: string
+          custom_end_time: string | null
+          custom_start_time: string | null
+          date: string
+          id: string
+          is_non_working: boolean
+          label: string | null
+          series_id: string | null
+          type: string
+          updated_at: string
+          user_id: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "days_off"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
       delete_email: {
         Args: { message_id: number; queue_name: string }
         Returns: boolean
@@ -5757,6 +5782,16 @@ export type Database = {
           _target_group_id: string
         }
         Returns: string
+      }
+      update_blocked_time_series: {
+        Args: {
+          p_block_id: string
+          p_date: string
+          p_end: string
+          p_scope: string
+          p_start: string
+        }
+        Returns: number
       }
       user_has_demo_data: { Args: { p_user_id: string }; Returns: boolean }
       withdraw_from_prepayment_for_appointment: {

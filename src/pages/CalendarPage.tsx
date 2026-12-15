@@ -36,7 +36,7 @@ import { QueryFeedback } from "@/components/QueryFeedback";
 import { dedupeAppointmentsById } from "@/lib/calendarDedupe";
 import { useState, useMemo, useCallback, useRef, useEffect } from "react";
 import { useQueryClient, useQuery } from "@tanstack/react-query";
-import { format, addDays, startOfWeek, isSameDay, isBefore, startOfDay, addMonths, startOfMonth, endOfMonth, endOfWeek, endOfDay, eachDayOfInterval, isSameMonth } from "date-fns";
+import { format, parseISO, addDays, startOfWeek, isSameDay, isBefore, startOfDay, addMonths, startOfMonth, endOfMonth, endOfWeek, endOfDay, eachDayOfInterval, isSameMonth } from "date-fns";
 import { getDateLocale } from "@/lib/dateLocale";
 import { formatTime, formatScheduledTime } from "@/lib/timeFormat";
 import {
@@ -71,6 +71,8 @@ import { cn } from "@/lib/utils";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { ToastAction } from "@/components/ui/toast";
 import { UnavailableTimeBlock } from "@/components/calendar/UnavailableTimeBlock";
+import { RecurringBlockScopeDialog } from "@/components/calendar/RecurringBlockScopeDialog";
+import { isRecurringBlock, plannedSeriesChange, type SeriesBlock, type SeriesScope } from "@/lib/blockedTimeSeries";
 import { useCurrency } from "@/hooks/useCurrency";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useBookingRequests, type BookingRequestRow } from "@/hooks/useBookingInbox";
@@ -546,11 +548,12 @@ export default function CalendarPage() {
 
   // Blocked-time records (with ids) grouped by date for interactive blocks
   const blockedBlocksByDate = useMemo(() => {
-    const map: Record<string, Array<{ id: string; date: string; start: string; end: string }>> = {};
+    const map: Record<string, SeriesBlock[]> = {};
     for (const d of daysOff as any[]) {
       if (d.type !== "blocked_time" || !d.custom_start_time || !d.custom_end_time) continue;
       (map[d.date] ||= []).push({
         id: d.id,
+        seriesId: d.series_id ?? null,
         date: d.date,
         start: String(d.custom_start_time).slice(0, 5),
         end: String(d.custom_end_time).slice(0, 5),
@@ -962,8 +965,11 @@ export default function CalendarPage() {
       }
     }
     try {
+      // Every occurrence of one recurring block shares a series identifier.
+      const seriesId = dates.size > 1 ? crypto.randomUUID() : null;
       const rows = Array.from(dates).map(date => ({
         user_id: user!.id,
+        series_id: seriesId,
         date,
         type: "blocked_time",
         label: "Unavailable",
@@ -1004,28 +1010,86 @@ export default function CalendarPage() {
     });
   };
 
-  const saveBlockedBlock = async (
-    id: string,
+  const allBlockedBlocks = useMemo(() => Object.values(blockedBlocksByDate).flat(), [blockedBlocksByDate]);
+  const [blockScopeAsk, setBlockScopeAsk] = useState<null | {
+    mode: "edit" | "delete"; block: SeriesBlock; withUndo?: boolean;
+    next?: { date: string; start: string; end: string }; resolve?: (ok: boolean) => void;
+  }>(null);
+  const [blockScopeBusy, setBlockScopeBusy] = useState(false);
+
+  const refreshDaysOff = async () => {
+    await qc.invalidateQueries({ queryKey: ["days-off"] });
+    await qc.refetchQueries({ queryKey: ["days-off"], type: "active" });
+  };
+
+  const executeBlockSave = async (
+    block: SeriesBlock,
     next: { date: string; start: string; end: string },
+    scope: SeriesScope,
   ): Promise<boolean> => {
     if (toMin(next.end) <= toMin(next.start)) {
       toast({ title: t("common.error"), description: L.endBeforeStart, variant: "destructive" });
       return false;
     }
-    if (blockOverlapsAppointment(next.date, next.start, next.end)) {
-      toast({ title: t("calendar.moveBlocked"), description: t("calendar.doubleBooking"), variant: "destructive" });
+    // Client meetings are never moved: any covered occurrence that would overlap one stops the change.
+    const conflict = plannedSeriesChange(allBlockedBlocks, block, scope, next)
+      .find(p => blockOverlapsAppointment(p.date, p.start, p.end));
+    if (conflict) {
+      const description = scope === "this"
+        ? t("calendar.doubleBooking")
+        : `${t("calendar.doubleBooking")} · ${format(parseISO(conflict.date), "d MMM yyyy", { locale: dateLocale })}`;
+      toast({ title: t("calendar.moveBlocked"), description, variant: "destructive" });
       return false;
     }
     try {
-      // Multiple blocked ranges per date are allowed — move the row as-is.
-      const { error } = await supabase.from("days_off").update({
-        date: next.date,
-        custom_start_time: `${next.start}:00`,
-        custom_end_time: `${next.end}:00`,
-      } as any).eq("id", id);
+      const { error } = await (supabase as any).rpc("update_blocked_time_series", {
+        p_block_id: block.id, p_scope: scope, p_date: next.date,
+        p_start: `${next.start}:00`, p_end: `${next.end}:00`,
+      });
       if (error) throw error;
-      await qc.invalidateQueries({ queryKey: ["days-off"] });
-      await qc.refetchQueries({ queryKey: ["days-off"], type: "active" });
+      await refreshDaysOff();
+      return true;
+    } catch (err: any) {
+      toast({ title: t("common.error"), description: describeError(err?.message), variant: "destructive" });
+      return false;
+    }
+  };
+
+  const saveBlockedBlock = async (
+    id: string,
+    next: { date: string; start: string; end: string },
+  ): Promise<boolean> => {
+    const block = allBlockedBlocks.find(b => b.id === id);
+    if (!block) return false;
+    if (block.date === next.date && block.start === next.start && block.end === next.end) return true;
+    if (toMin(next.end) <= toMin(next.start)) {
+      toast({ title: t("common.error"), description: L.endBeforeStart, variant: "destructive" });
+      return false;
+    }
+    if (isRecurringBlock(allBlockedBlocks, block)) {
+      return new Promise<boolean>(resolve => setBlockScopeAsk({ mode: "edit", block, next, resolve }));
+    }
+    return executeBlockSave(block, next, "this");
+  };
+
+  const executeBlockDelete = async (block: SeriesBlock, scope: SeriesScope, withUndo: boolean) => {
+    try {
+      const { data, error } = await (supabase as any).rpc("delete_blocked_time_series", {
+        p_block_id: block.id, p_scope: scope,
+      });
+      if (error) throw error;
+      const removed = (data || []) as any[];
+      await refreshDaysOff();
+      toast({
+        title: withUndo ? L.timeAvailableAgain : L.blockDeleted,
+        action: (
+          <ToastAction altText={L.undo} onClick={async () => {
+            // Restore exactly what was removed, including its place in the series.
+            if (removed.length) await supabase.from("days_off").insert(removed as any);
+            await refreshDaysOff();
+          }}>{L.undo}</ToastAction>
+        ),
+      });
       return true;
     } catch (err: any) {
       toast({ title: t("common.error"), description: describeError(err?.message), variant: "destructive" });
@@ -1037,35 +1101,33 @@ export default function CalendarPage() {
     block: { id: string; date: string; start: string; end: string },
     withUndo: boolean,
   ) => {
+    const current = allBlockedBlocks.find(b => b.id === block.id) ?? block;
+    if (isRecurringBlock(allBlockedBlocks, current)) {
+      setBlockScopeAsk({ mode: "delete", block: current, withUndo });
+      return;
+    }
+    await executeBlockDelete(current, "this", withUndo);
+  };
+
+  const confirmBlockScope = async (scope: SeriesScope) => {
+    const ask = blockScopeAsk;
+    if (!ask) return;
+    setBlockScopeBusy(true);
     try {
-      const { error } = await supabase.from("days_off").delete().eq("id", block.id);
-      if (error) throw error;
-      await qc.invalidateQueries({ queryKey: ["days-off"] });
-      await qc.refetchQueries({ queryKey: ["days-off"], type: "active" });
-      toast({
-        title: withUndo ? L.timeAvailableAgain : L.blockDeleted,
-        action: (
-          <ToastAction altText={L.undo} onClick={async () => {
-            await supabase.from("days_off").insert({
-              user_id: user!.id,
-              date: block.date,
-              type: "blocked_time",
-              label: "Unavailable",
-              custom_start_time: `${block.start}:00`,
-              custom_end_time: `${block.end}:00`,
-              is_non_working: false,
-            } as any);
-            await qc.invalidateQueries({ queryKey: ["days-off"] });
-            await qc.refetchQueries({ queryKey: ["days-off"], type: "active" });
-          }}>{L.undo}</ToastAction>
-        ),
-      });
-    } catch (err: any) {
-      toast({ title: t("common.error"), description: describeError(err?.message), variant: "destructive" });
+      const ok = ask.mode === "edit"
+        ? await executeBlockSave(ask.block, ask.next!, scope)
+        : await executeBlockDelete(ask.block, scope, !!ask.withUndo);
+      ask.resolve?.(ok);
+      if (ok) setBlockScopeAsk(null);
+    } finally {
+      setBlockScopeBusy(false);
     }
   };
 
-
+  const cancelBlockScope = () => {
+    blockScopeAsk?.resolve?.(false);
+    setBlockScopeAsk(null);
+  };
 
   const handleCreate = async () => {
     if (isBlockedTime) {
@@ -3141,6 +3203,13 @@ export default function CalendarPage() {
       </Dialog>
 
       {/* Recurring move scope dialog */}
+      <RecurringBlockScopeDialog
+        mode={blockScopeAsk?.mode ?? null}
+        busy={blockScopeBusy}
+        onConfirm={confirmBlockScope}
+        onCancel={cancelBlockScope}
+      />
+
       <Dialog open={recurMoveOpen} onOpenChange={(o) => { if (!o) { setRecurMoveOpen(false); pendingMove.current = null; } }}>
         <DialogContent>
           <DialogHeader>
