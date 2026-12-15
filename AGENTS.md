@@ -48,7 +48,7 @@
 - Registration form descriptions reuse the shared rich editor and groupDescriptionHtml sanitizer; owner previews fetch saved owner-scoped rows and mount the public form in non-submitting, non-tracking mode, preventing unpublished data leaks and visual drift.
 - Meeting-status client emails (pending/confirmed/cancelled/declined) share transactional-email-templates/status-email.tsx and _shared/meeting-email-context.ts; senders derive recipient, timezone and booking link server-side, so layouts stay consistent and callers cannot redirect emails.
 - Mobile installation is manifest-only: the shared prompt uses a user gesture for browser installation or platform instructions; no app-shell service worker or offline cache is added, avoiding stale previews.
-- Invoice numbers come only from `_next_invoice_number` and are never reissued or renumbered; only `_issue_payment_invoice` auto-issues invoices (dated on issue day), logging failures to invoice_generation_issues without blocking payment.
+- Invoice numbers come only from `_next_invoice_number`, never reissued/renumbered; only `_issue_payment_invoice` auto-issues invoices; failures go to invoice_generation_issues, never blocking payment.
 
-- Invoice↔payment splits use invoice_payment_coverage; invoices.income_id stays the 1:1 link, so issued invoices stay unaltered.
-- Recurring unavailable time: days_off rows sharing series_id, changed by scope only via the owner-scoped series RPCs; deleted occurrences never regenerate.
+- Invoice↔payment splits use invoice_payment_coverage; invoices.income_id stays 1:1, so issued invoices stay unaltered.
+- Recurring unavailable time: days_off rows share series_id; scoped changes only via the series RPCs, so deleted occurrences never regenerate.
