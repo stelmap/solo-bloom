@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { paddleCorsHeaders as corsHeaders, paddleFetch } from "../_shared/paddle.ts";
 import { syncSubscriptionRecords } from "../_shared/paddleSubscriptionSync.ts";
+import { lastKnownSubscription } from "./lastKnown.ts";
 
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
@@ -114,7 +115,7 @@ serve(async (req) => {
     // their subscription row must never be downgraded by this check.
     const { data: existingSub } = await supabaseAdmin
       .from("subscriptions")
-      .select("status, stripe_subscription_id, paddle_subscription_id, legacy_full_access, legacy_access_until, current_period_end")
+      .select("status, stripe_subscription_id, paddle_subscription_id, legacy_full_access, legacy_access_until, current_period_end, current_price_id")
       .eq("user_id", userId)
       .maybeSingle();
 
@@ -146,13 +147,20 @@ serve(async (req) => {
       // a failed lookup — report the last known state and leave records intact.
       const message = paddleError instanceof Error ? paddleError.message : String(paddleError);
       logStep("Paddle lookup failed, keeping last known state", { message });
-      const fallback: Result = {
-        ...EMPTY_RESULT,
-        subscribed: hasLegacyAccess,
-        subscription_end: hasLegacyAccess
-          ? (legacyRow?.current_period_end ?? legacyRow?.legacy_access_until ?? null)
-          : null,
-      };
+      // The stored row (kept current by webhooks) and the last successful
+      // check are the last known state; a forced refresh skipped the cache read.
+      const [{ data: staleCache }, { data: rowPrice }] = await Promise.all([
+        supabaseAdmin.from("subscription_cache").select("*").eq("user_id", userId).maybeSingle(),
+        legacyRow?.current_price_id
+          ? supabaseAdmin.from("plan_prices").select("paddle_price_id").eq("id", legacyRow.current_price_id).maybeSingle()
+          : Promise.resolve({ data: null }),
+      ]);
+      const fallback: Result = lastKnownSubscription({
+        hasLegacyAccess,
+        row: legacyRow ?? null,
+        rowPriceId: (rowPrice as any)?.paddle_price_id ?? null,
+        cached: (staleCache as any) ?? null,
+      });
       return new Response(JSON.stringify(fallback), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
         status: 200,
