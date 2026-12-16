@@ -152,6 +152,6 @@ describe("FIN-UX-01 real-data adapter", () => {
     expect(input.groupMeetings).toBe(6);
     expect(f.costPerMeeting).toBe(46);
     expect(f.categories.map((c) => [c.category, Math.round(((c.paid + c.unpaid) / f.totalExpenses) * 100)])).toEqual([["Rent", 87], ["Insurance", 13]]);
-    for (const l of FX_LANGS) for (const k of ["tagActual", "tagForecast", "fActualKpi", "fComp", "fGross", "fRecon", "fAllExp", "fBefore", "fAfterShort", "fTaxesEst", "cTotal", "cTrend"] as const) expect(fx(l, k).length).toBeGreaterThan(2);
+    for (const l of FX_LANGS) for (const k of ["tagActual", "tagForecast", "fActualKpi", "fComp", "fGross", "fRecon", "fAllExp", "fBefore", "fAfterShort", "fTaxesEst", "cTotal"] as const) expect(fx(l, k).length).toBeGreaterThan(2);
   });
 });

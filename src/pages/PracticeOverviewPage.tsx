@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Check, ChevronRight } from "lucide-react";
+import { Check } from "lucide-react";
 import { AppLayout } from "@/components/AppLayout";
 import { FinanceSubnav } from "@/components/finance/FinanceSubnav";
 import { FinUxMonthHeader } from "@/components/finance/FinUxMonthHeader";
 import { Coverage, DrillDialog, Kpi, MoneyProvider, catName, finCard, meetingRows, type Drill } from "@/components/finance/FinUxViews";
+import { PublicPageCard } from "@/components/finance/PublicPageCard";
 import { ClientSourcesShareBlock } from "@/components/sources/SourceAnalytics";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -82,11 +83,7 @@ export default function PracticeOverviewPage() {
               </div>
               <div className="space-y-4">
                 <ClientSourcesShareBlock />
-                <section className={finCard} data-testid="public-card">
-                  <h2 className="text-base font-semibold">{t("pTitle")}</h2>
-                  <p className="mt-2 text-sm text-muted-foreground">{t("pubNoTracking")}</p>
-                  <Link to="/settings/practice" className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">{t("pubManage")}<ChevronRight className="h-4 w-4" /></Link>
-                </section>
+                <PublicPageCard month={m.month} monthLabel={m.monthLabel} t={t} />
               </div>
             </div>
           )}

@@ -51,17 +51,45 @@ export function Kpi({ label, value, note, how, howLabel, onOpen, tone, testId }:
 export const meetingRows = (ms: MonthFigures["pending"]["meetings"], money: Money) => ms.map((m) => ({ label: `${m.date.slice(8)}.${m.date.slice(5, 7)} · ${m.label ?? ""}`, value: money(m.price - m.paid) }));
 export const catName = (t: T, c: string) => (fxHas(`cat_${c}`) ? t(`cat_${c}` as FxKey) : c);
 
+/** Compact circular progress; only money actually received fills it. */
+function Ring({ pct, done, empty, label }: { pct: number; done?: boolean; empty?: boolean; label: string }) {
+  const r = 40; const c = 2 * Math.PI * r;
+  return (
+    <div className="relative h-24 w-24 shrink-0 sm:h-28 sm:w-28" role={empty ? "img" : "progressbar"} aria-valuemin={empty ? undefined : 0} aria-valuemax={empty ? undefined : 100} aria-valuenow={empty ? undefined : pct} aria-label={label}>
+      <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90">
+        <circle cx="50" cy="50" r={r} fill="none" strokeWidth="10" className="stroke-muted" strokeDasharray={empty ? "3 5" : undefined} />
+        {!empty && pct > 0 && <circle cx="50" cy="50" r={r} fill="none" strokeWidth="10" strokeLinecap="round" className={done ? "stroke-success" : "stroke-primary"} strokeDasharray={`${(pct / 100) * c} ${c}`} />}
+      </svg>
+      <div className="absolute inset-0 flex items-center justify-center">
+        {empty ? <span className="text-xl font-semibold text-muted-foreground">—</span>
+          : <span className={cn("text-xl font-bold tabular-nums sm:text-2xl", done && "text-success")} data-testid="coverage-pct">{pct}%</span>}
+      </div>
+    </div>
+  );
+}
+
 export function Coverage({ f, t, onAddExpenses }: { f: MonthFigures; t: T; onAddExpenses?: () => void }) {
   const money = useMoney();
   const c = f.coverage;
+  const Fig = ({ label, value, strong, testId }: { label: string; value: string; strong?: boolean; testId?: string }) => (
+    <div className="min-w-0" data-testid={testId}>
+      <dt className="text-xs leading-snug text-muted-foreground">{label}</dt>
+      <dd className={cn("tabular-nums", strong ? "text-lg font-bold" : "text-base font-semibold")}>{value}</dd>
+    </div>
+  );
   if (c.state === "missing" || c.state === "no_expenses") {
     return (
       <section className={card} data-testid="coverage" data-state={c.state}>
         <h2 className="text-base font-semibold">{t("covTitle")}</h2>
-        <p className="mt-3 text-lg font-semibold">{t(c.state === "missing" ? "covMissing" : "covNoExp")}</p>
-        {c.state === "missing" && <p className="mt-1 text-sm text-muted-foreground">{t("covMissingHint")}</p>}
-        <p className="mt-2 text-sm text-muted-foreground">{t("received")}: <span className="font-medium text-foreground">{money(f.received)}</span></p>
-        {c.state === "missing" && <Button size="sm" className="mt-3" data-testid="add-expenses" onClick={onAddExpenses}>{t("addExpenses")}</Button>}
+        <div className="mt-3 flex flex-wrap items-center gap-4 sm:flex-nowrap sm:gap-5">
+          <Ring pct={0} empty label={t(c.state === "missing" ? "covMissing" : "covNoExp")} />
+          <div className="min-w-0 flex-1">
+            <p className="text-base font-semibold">{t(c.state === "missing" ? "covMissing" : "covNoExp")}</p>
+            {c.state === "missing" && <p className="mt-0.5 text-sm text-muted-foreground">{t("covMissingHint")}</p>}
+            <dl className="mt-2"><Fig label={t("received")} value={money(f.received)} /></dl>
+            {c.state === "missing" && <Button size="sm" className="mt-3" data-testid="add-expenses" onClick={onAddExpenses}>{t("addExpenses")}</Button>}
+          </div>
+        </div>
       </section>
     );
   }
@@ -69,22 +97,20 @@ export function Coverage({ f, t, onAddExpenses }: { f: MonthFigures; t: T; onAdd
   return (
     <section className={card} data-testid="coverage" data-state={c.state}>
       <div className="flex items-center gap-1.5"><h2 className="text-base font-semibold">{t("covTitle")}</h2><How text={t("hCov")} label={t("how")} /></div>
-      <div className="mt-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <p className="text-lg font-semibold sm:text-xl">{t("covLine", money(f.received), money(f.totalExpenses))}</p>
-        <p className={cn("text-2xl font-bold", done ? "text-success" : "text-foreground")} data-testid="coverage-pct">{c.pct}%</p>
+      <div className="mt-3 flex flex-wrap items-center gap-4 sm:flex-nowrap sm:gap-6">
+        <Ring pct={c.pct ?? 0} done={done} label={t("covTitle")} />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium sm:text-base" data-testid="coverage-line">{t("covLine", money(f.received), money(f.totalExpenses))}</p>
+          {done && <p className="mt-1 flex items-center gap-1.5 text-sm font-medium text-success"><Check className="h-4 w-4" />{t("covDone")}</p>}
+          <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3">
+            <Fig label={t("received")} value={money(f.received)} testId="cov-received" />
+            <Fig label={t("covExp")} value={money(f.totalExpenses)} testId="cov-expenses" />
+            {!done && <Fig strong label={t("covLeftShort")} value={money(c.remaining ?? 0)} testId="cov-left" />}
+            {!done && c.pending > 0 && <Fig label={t("covPendShort", f.pending.meetings.length)} value={money(c.pending)} testId="cov-pending" />}
+            {!done && c.pending > 0 && <div className="col-span-2 border-t border-border pt-2.5"><Fig label={t("covAfterShort")} value={money(c.remainingAfterPending ?? 0)} testId="cov-after" /></div>}
+          </dl>
+        </div>
       </div>
-      <div className="mt-2 h-3 w-full overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={c.pct ?? 0} aria-label={t("covTitle")}>
-        <div className={cn("h-full rounded-full", done ? "bg-success" : "bg-primary")} style={{ width: `${c.pct}%` }} />
-      </div>
-      {done ? (
-        <p className="mt-3 flex items-center gap-1.5 text-sm font-medium text-success"><Check className="h-4 w-4" />{t("covDone")}</p>
-      ) : (
-        <ul className="mt-3 space-y-1 text-sm">
-          <li className="font-medium">{t("covLeft", money(c.remaining ?? 0))}</li>
-          {c.pending > 0 && <li className="text-muted-foreground">{t("covPending", money(c.pending), f.pending.meetings.length)}</li>}
-          {c.pending > 0 && <li className="text-muted-foreground">{t("covAfter", money(c.remainingAfterPending ?? 0))}</li>}
-        </ul>
-      )}
     </section>
   );
 }
@@ -92,17 +118,17 @@ export function Coverage({ f, t, onAddExpenses }: { f: MonthFigures; t: T; onAdd
 /* ── Compact pieces for the forecast and costs screens (FIN-UX-02) ── */
 const pctOf = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : 0);
 const STRIPES = "repeating-linear-gradient(135deg, hsl(var(--primary) / 0.55) 0 6px, hsl(var(--primary) / 0.22) 6px 12px)";
-const panel = "rounded-xl border border-border bg-card p-3.5 sm:p-4 shadow-sm";
+export const panel = "rounded-xl border border-border bg-card p-3.5 sm:p-4 shadow-sm";
 
-function Tag({ kind, t }: { kind: "actual" | "forecast"; t: T }) {
+export function Tag({ kind, t }: { kind: "actual" | "forecast" | "mixed"; t: T }) {
   return (
-    <span className={cn("rounded-full px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide", kind === "actual" ? "bg-foreground/10 text-foreground" : "border border-dashed border-primary/60 text-primary")} data-kind={kind}>
-      {t(kind === "actual" ? "tagActual" : "tagForecast")}
+    <span className={cn("rounded-full px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide", kind === "actual" ? "bg-foreground/10 text-foreground" : kind === "mixed" ? "bg-primary/10 text-primary" : "border border-dashed border-primary/60 text-primary")} data-kind={kind}>
+      {t(kind === "actual" ? "tagActual" : kind === "mixed" ? "tagMixed" : "tagForecast")}
     </span>
   );
 }
 
-function Stat({ label, value, sub, tag, t, tone, testId, valueTestId }: { label: string; value: string; sub?: string; tag?: "actual" | "forecast"; t: T; tone?: "good" | "bad"; testId?: string; valueTestId?: string }) {
+export function Stat({ label, value, sub, tag, t, tone, testId, valueTestId }: { label: string; value: string; sub?: string; tag?: "actual" | "forecast"; t: T; tone?: "good" | "bad"; testId?: string; valueTestId?: string }) {
   return (
     <div className={cn(panel, "min-w-0")} data-testid={testId}>
       <div className="flex items-start justify-between gap-2"><p className="text-xs font-medium text-muted-foreground">{label}</p>{tag && <Tag kind={tag} t={t} />}</div>
@@ -186,7 +212,7 @@ export function Forecast({ f, t, open, taxes, catLabel }: { f: MonthFigures; t: 
 /* ── 3 · Costs ───────────────────────────────────────────────────── */
 const CAT_COLORS = ["hsl(var(--foreground) / 0.85)", "hsl(var(--primary))", "hsl(var(--foreground) / 0.5)", "hsl(var(--primary) / 0.55)", "hsl(var(--muted-foreground) / 0.7)", "hsl(var(--primary) / 0.28)", "hsl(var(--foreground) / 0.25)"];
 
-export function Costs({ f, t, groupMeetings, catLabel, trend }: { f: MonthFigures; t: T; groupMeetings?: number; catLabel?: (c: string) => string; trend?: Array<{ label: string; paid: number }> }) {
+export function Costs({ f, t, groupMeetings, catLabel }: { f: MonthFigures; t: T; groupMeetings?: number; catLabel?: (c: string) => string }) {
   const money = useMoney();
   const cat = catLabel ?? ((c: string) => catName(t, c));
   const total = f.totalExpenses;
@@ -194,10 +220,6 @@ export function Costs({ f, t, groupMeetings, catLabel, trend }: { f: MonthFigure
   let acc = 0;
   const stops = cats.map((c) => { const from = acc; acc += total > 0 ? (c.sum / total) * 100 : 0; return `${c.color} ${from}% ${acc}%`; }).join(", ");
   const paidPct = pctOf(f.paidExpenses, total);
-  // Only months from the first one with data; a trend needs at least two months that have paid costs.
-  const firstPaid = (trend ?? []).findIndex((x) => x.paid > 0);
-  const months = (trend ?? []).filter((x) => x.paid > 0).length >= 2 ? trend!.slice(firstPaid) : null;
-  const maxTrend = months ? Math.max(...months.map((x) => x.paid)) : 0;
   return (
     <div className="space-y-3" data-testid="costs">
       <div className="grid gap-3 sm:grid-cols-3">
@@ -244,20 +266,6 @@ export function Costs({ f, t, groupMeetings, catLabel, trend }: { f: MonthFigure
               </>
             )}
           </section>
-          {months && (
-            <section className={panel} data-testid="c-trend">
-              <h2 className="text-sm font-semibold">{t("cTrend")}</h2>
-              <ul className="mt-3 flex h-28 items-end gap-2">
-                {months.map((x, i) => (
-                  <li key={i} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1">
-                    <span className="text-[10px] tabular-nums text-muted-foreground">{x.paid > 0 ? money(Math.round(x.paid)) : ""}</span>
-                    <div className={cn("w-full max-w-[36px] rounded-t", i === months.length - 1 ? "bg-primary" : "bg-foreground/70")} style={{ height: `${Math.max(x.paid > 0 ? 4 : 0, (x.paid / maxTrend) * 70)}%` }} />
-                    <span className="text-[11px] text-muted-foreground">{x.label}</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
         </div>
       </div>
     </div>

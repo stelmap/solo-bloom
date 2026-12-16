@@ -15,6 +15,10 @@ const OPEN = new Set(["scheduled", "confirmed", "reminder_sent"]);
 
 /** A tax row is never a regular expense (same test the forecast page uses). */
 export const isTaxExpense = (e: Row) => e.category === "Tax" || !!e.tax_setting_id;
+const FIXED_HINTS = ["rent", "subscription", "software", "tool", "insurance", "admin", "оренда", "подписк", "підписк"];
+/** Regular cost: a repeating expense, or a category that is regular by nature (same test the costs page always used). */
+export const isRecurringExpense = (e: Row) =>
+  Boolean(e.is_recurring || e.template_id || e.recurrence_type) || FIXED_HINTS.some((h) => String(e.category || "").toLowerCase().includes(h));
 export const isPaidExpense = (e: Row) => e.payment_status === "paid" || e.instance_status === "paid";
 
 /**
@@ -54,6 +58,7 @@ export function buildMonthInput(a: BuildArgs): MonthInput & { paidWithoutDate: n
     expenses.push({
       id: String(e.id), date: expenseDay(e), amount: num(e.amount), currency: a.currency, paid,
       category: String(e.category ?? ""), isTax: isTaxExpense(e), cancelled: e.instance_status === "cancelled",
+      recurring: isRecurringExpense(e), taxAuto: !!e.tax_setting_id,
       label: e.description ?? "",
     });
   }
@@ -78,7 +83,7 @@ export function buildMonthInput(a: BuildArgs): MonthInput & { paidWithoutDate: n
     } else if (m.status === "cancelled" || m.status === "no-show") {
       if (owed > 0) meetings.push({ ...base, status: "cancelled_charged", price: owed, paid: 0 });
     } else if (OPEN.has(m.status)) {
-      meetings.push({ ...base, status: "scheduled", price: num(m.price), paid: 0, prepaid: PREPAID.has(m.payment_status) });
+      meetings.push({ ...base, status: "scheduled", price: num(m.price), paid: 0, prepaid: PREPAID.has(m.payment_status), partial: m.payment_status === "partially_paid" });
     }
   }
   return { month: a.month, asOf: a.asOf, currency: a.currency, receipts, expenses, meetings, paidWithoutDate, groupMeetings };

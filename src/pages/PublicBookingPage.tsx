@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { originFromParam, recordBookingOrigin, recordPublicPageEvent } from "@/lib/publicPageTracking";
 import { useParams, useSearchParams } from "react-router-dom";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { supabase } from "@/integrations/supabase/client";
@@ -298,6 +299,7 @@ export default function PublicBookingPage() {
         setError("invalid");
       } else {
         const row = (Array.isArray(data) ? data[0] : data) as PageInfo;
+        recordPublicPageEvent(token, "booking_page_view", originFromParam(searchParams.get("from")));
         if (!row.is_active) setError("inactive");
         else { setInfo(row); window.__lovableEvents?.track?.("project.booking_link_opened", {}); }
       }
@@ -527,6 +529,7 @@ export default function PublicBookingPage() {
     }
     const row = Array.isArray(data) ? data[0] : (data as any);
     setDone({ requiresApproval: !!row?.requires_approval });
+    recordBookingOrigin(row?.request_id, originFromParam(searchParams.get("from")));
 
     // Notify the specialist in the background; never block or fail the booking.
     if (row?.request_id) {

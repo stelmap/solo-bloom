@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { recordPublicPageEvent } from "@/lib/publicPageTracking";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Globe } from "lucide-react";
 import { getPreLoginLang } from "@/i18n/LanguageContext";
@@ -29,7 +30,7 @@ export default function PublicTherapistProfilePage() {
       if (!on) return;
       const d = data as { profile?: unknown; booking_key?: string; language?: string } | null;
       if (!d?.profile || !d.booking_key) setState("missing");
-      else setState({ profile: normalizeProfile(d.profile), booking: d.booking_key, lang: d.language ?? "en" });
+      else { setState({ profile: normalizeProfile(d.profile), booking: d.booking_key, lang: d.language ?? "en" }); recordPublicPageEvent(d.booking_key, "profile_view", "profile"); }
     });
     return () => { on = false; };
   }, [slug]);
@@ -60,7 +61,7 @@ export default function PublicTherapistProfilePage() {
             </select>
           </label>
         </div>
-        <TherapistProfileView profile={state.profile} lang={lang} onBook={() => navigate(`/book/${state.booking}?lang=${lang}`)} />
+        <TherapistProfileView profile={state.profile} lang={lang} onBook={() => { recordPublicPageEvent(state.booking, "booking_click", "profile"); navigate(`/book/${state.booking}?lang=${lang}&from=profile`); }} />
         <p className="text-center text-xs text-muted-foreground"><BrandName /></p>
       </div>
     </div>
