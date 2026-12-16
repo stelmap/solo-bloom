@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { notifyOrganizerOfApplication, pendingApplicationRows } from "@/lib/groupApplications";
+import { groupApplicationsPath, notifyOrganizerOfApplication, pendingApplicationRows, pendingApplicationsPath } from "@/lib/groupApplications";
 
 const noWait = () => Promise.resolve();
 
@@ -60,5 +60,18 @@ describe("Dashboard pending group applications", () => {
 
   it("links each row to that group's applications", () => {
     expect(pendingApplicationRows(regs)[0]).toMatchObject({ groupId: "g2", groupName: "Two", person: "B" });
+  });
+});
+
+describe("links from pending group applications (Dashboard and Calendar side panel)", () => {
+  const row = (id: string, groupId: string) => ({ id, groupId, person: "P", groupName: "G", submittedAt: "2026-12-10T10:00:00Z" });
+
+  it("opens the Applications tab of the application's own group", () => {
+    expect(groupApplicationsPath("g1")).toBe("/groups/g1?tab=applications");
+  });
+
+  it("opens that group when all pending applications are in one group, otherwise the Groups list", () => {
+    expect(pendingApplicationsPath([row("1", "g1"), row("2", "g1")])).toBe("/groups/g1?tab=applications");
+    expect(pendingApplicationsPath([row("1", "g1"), row("2", "g2")])).toBe("/groups");
   });
 });

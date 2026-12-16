@@ -503,7 +503,7 @@ export function usePendingGroupApplications() {
   return useQuery({
     queryKey: ["group-registrations", "pending-all", user?.id],
     queryFn: () => fetchAllPages<any>((from, to) => supabase.from("group_registrations" as any)
-      .select("id, group_id, person_name, status, submitted_at, groups(name, lifecycle_status)")
+      .select("id, group_id, person_name, status, submitted_at, groups!group_registrations_group_id_fkey(name, lifecycle_status)")
       .eq("status", "pending").order("submitted_at", { ascending: false }).order("id").range(from, to)),
     enabled: !!user,
     refetchOnMount: "always",

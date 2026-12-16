@@ -85,6 +85,9 @@ import { Inbox } from "lucide-react";
 import { BookingInboxPanel } from "@/components/BookingInboxPanel";
 import { SidebarSection } from "@/components/calendar/SidebarSection";
 import { useNeedsAttention } from "@/hooks/useNeedsAttention";
+import { usePendingGroupApplications } from "@/hooks/useGroups";
+import { groupApplicationsPath, pendingApplicationRows, pendingApplicationsPath } from "@/lib/groupApplications";
+import { dashboardText } from "@/i18n/dashboardText";
 import { describeError } from "@/lib/errorMessages";
 import { isValidOptionalEmail } from "@/lib/validateEmail";
 
@@ -1902,6 +1905,10 @@ export default function CalendarPage() {
 
   // Same source of truth as the Dashboard "Needs attention" widget.
   const { items: needsAttentionItems } = useNeedsAttention();
+  // Same query, filter and wording as the Dashboard "Group applications" row.
+  const { data: pendingGroupRegs } = usePendingGroupApplications();
+  const groupApps = useMemo(() => pendingApplicationRows((pendingGroupRegs ?? []) as any[]), [pendingGroupRegs]);
+  const groupAppsText = dashboardText(lang);
   const attentionCount = needsAttentionItems.length;
 
   const todayStr = format(new Date(), "yyyy-MM-dd");
@@ -2078,6 +2085,35 @@ export default function CalendarPage() {
               <UserRound className="h-4 w-4" />
               <span>{CT.requests} · <span className="tabular-nums">{pendingRequests.length}</span></span>
             </Button>
+            {groupApps.length > 0 && (
+              <>
+                <span className="hidden sm:block h-5 w-px bg-border" aria-hidden="true" />
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button variant="ghost" className="h-10 rounded-xl px-3 whitespace-nowrap" data-testid="calendar-group-applications">
+                      <Users className="h-4 w-4" />
+                      <span>{groupAppsText.groupApps} · <span className="tabular-nums">{groupApps.length}</span></span>
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent align="end" collisionPadding={12} className="w-72 max-w-[calc(100vw-1.5rem)] p-0" data-testid="calendar-group-applications-list">
+                    <p className="px-3 pt-3 pb-2 text-xs text-muted-foreground">{groupAppsText.groupAppsSub}</p>
+                    <ul className="max-h-64 overflow-y-auto border-y border-border">
+                      {groupApps.map((r) => (
+                        <li key={r.id}>
+                          <button type="button" onClick={() => goFromCalendar(groupApplicationsPath(r.groupId))} className="w-full px-3 py-2 text-left text-sm hover:bg-accent/40">
+                            <span className="block truncate font-medium text-foreground">{r.person}</span>
+                            <span className="block truncate text-xs text-muted-foreground">{r.groupName}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                    <button type="button" onClick={() => goFromCalendar(pendingApplicationsPath(groupApps))} className="w-full px-3 py-2 text-left text-sm font-medium text-primary hover:bg-accent/40 rounded-b-md">
+                      {groupAppsText.viewAll}
+                    </button>
+                  </PopoverContent>
+                </Popover>
+              </>
+            )}
             <Dialog open={createOpen} onOpenChange={setCreateOpen}>
               <DialogTrigger asChild>
                 <Button className="h-10 rounded-xl"><Plus className="h-4 w-4 mr-1" /> {CT.newRecord}</Button>

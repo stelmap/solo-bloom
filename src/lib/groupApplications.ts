@@ -57,3 +57,10 @@ export function pendingApplicationRows(regs: any[]): PendingApplicationRow[] {
     .map((r) => ({ id: r.id, groupId: r.group_id, person: r.person_name ?? "", groupName: r.groups.name ?? "", submittedAt: r.submitted_at }))
     .sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt)));
 }
+
+/** Groups > Applications for one group. */
+export const groupApplicationsPath = (groupId: string) => `/groups/${groupId}?tab=applications`;
+/** Where "all pending applications" leads: the one group they belong to, otherwise the Groups list. */
+export function pendingApplicationsPath(rows: PendingApplicationRow[]): string {
+  return new Set(rows.map((r) => r.groupId)).size === 1 ? groupApplicationsPath(rows[0].groupId) : "/groups";
+}

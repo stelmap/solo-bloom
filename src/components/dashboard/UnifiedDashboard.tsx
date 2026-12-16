@@ -12,7 +12,7 @@ import { useCurrency } from "@/hooks/useCurrency";
 import { useAppointments, useAllIncome, useProfile, useClients, useServices, useExpectedPayments } from "@/hooks/useData";
 import { useBookingRequests } from "@/hooks/useBookingInbox";
 import { usePendingGroupApplications } from "@/hooks/useGroups";
-import { pendingApplicationRows } from "@/lib/groupApplications";
+import { groupApplicationsPath, pendingApplicationRows, pendingApplicationsPath } from "@/lib/groupApplications";
 import { usePrepaidSummaries } from "@/hooks/usePrepaidSessions";
 import { unpaidPaymentRows } from "@/lib/unpaidPaymentRows";
 import { useBookingLink } from "@/hooks/usePracticeProfile";
@@ -154,7 +154,7 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
     .sort((a, b) => String(a.requested_slot_at).localeCompare(String(b.requested_slot_at))), [requestsQ.data]);
 
   const groupApps = useMemo(() => pendingApplicationRows((groupAppsQ.data ?? []) as any[]), [groupAppsQ.data]);
-  const groupAppsAll = new Set(groupApps.map((r) => r.groupId)).size === 1 ? `/groups/${groupApps[0].groupId}?tab=applications` : "/groups";
+  const groupAppsAll = pendingApplicationsPath(groupApps);
 
   // Same participant-level ledger as Payments → Unpaid; future meetings are not overdue.
   const unpaid = useMemo(() => unpaidPaymentRows((expectedQ.data ?? []) as any[]).map(({ debt, remaining }: any) => ({
@@ -208,7 +208,7 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
       viewAll: groupAppsAll,
       rows: groupApps.map<Row>((r) => ({
         id: r.id, title: r.person, meta: [r.groupName, shortDate(r.submittedAt)].filter(Boolean).join(" · "),
-        onClick: () => onOpenWidget("group_applications", `/groups/${r.groupId}?tab=applications`),
+        onClick: () => onOpenWidget("group_applications", groupApplicationsPath(r.groupId)),
       })),
     },
     {

@@ -227,6 +227,8 @@ Implementation delegated to the separate “Real interactive product experience�
 ## MP-11/12/13/16/17 Group application alerts (pre-marketplace)
 - [x] 2026-12-16: organizer email code + template (6 languages), notify step on the public form, Dashboard "Group applications" row; tests with stand-in email (9 Deno, 9 Vitest) and a stubbed browser check.
 - [ ] Waits on owner approval: deploy `send-group-application-notification` to the shared backend (not deployed; preview and live send no organizer email until then), then one real application on a test group.
-- [ ] Waits on owner decision: in-app notification centre (none exists; needs a new table = migration).
+- [x] 2026-12-16 owner decision: MP-12 standalone Notification Center (bell, unread state, notification table) deferred to the future feature backlog, not MVP. Do not implement without a new approval.
+- [x] 2026-12-16: Calendar header counter "Group applications · N" with a list (same query/helper/wording as Dashboard; hidden at zero). The old Calendar side panel is not displayed since 2026-10-09 and was not restored. Fixed the shared pending-applications read (ambiguous groups relation failed with real data, so the Dashboard row never appeared). Browser checks with stubbed data + read-only real read; 11 Vitest.
+- [ ] Not verified: a real confirm/reject refreshing the Calendar counter in place (no real records were changed); real email delivery (function still not deployed).
 - [ ] Optional, needs approval (migration): database trigger on group_registrations so the email does not depend on the applicant's browser.
 - [ ] Not ours, found failing before this work: 4 tests in authEmailI18n and pricingCopyAlignment.
