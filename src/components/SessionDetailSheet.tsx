@@ -4,8 +4,9 @@ import { usePrepaidSummaries } from "@/hooks/usePrepaidSessions";
 import { prepaidCopy, prepaidStatus } from "@/lib/prepaidSessions";
 import { invalidatePrepaid } from "@/components/clients/PrepaidSessionsCard";
 import { PaymentMethodPicker } from "@/components/payments/PaymentMethodPicker";
-import { PaymentMethodCards } from "@/components/payments/PaymentMethodCards";
 import { pmCopy } from "@/components/payments/paymentMethodsCopy";
+import { IncomeConfirmationDialog } from "@/components/IncomeConfirmationDialog";
+import { completionRoute, meetingPaymentSummary, meetingCardCopy } from "@/lib/meetingCard";
 import { useDefaultPaymentMethodCode } from "@/hooks/usePaymentMethods";
 import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
@@ -21,13 +22,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
-import { getSessionStateStyle } from "@/lib/sessionStatusColors";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
 import {
   CheckCircle, XCircle, Ban, Clock, Pencil, Trash2, DollarSign, Repeat, Save, X, FileText, Bell, Send, Users, Check, MinusCircle, ChevronRight, User, Tag, Calendar as CalendarIcon, CreditCard, Coins,
-  Zap,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -149,7 +148,8 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [recurDeleteOpen, setRecurDeleteOpen] = useState(false);
   const [recurEditScopeOpen, setRecurEditScopeOpen] = useState(false);
-  const [editChoiceOpen, setEditChoiceOpen] = useState(false);
+  const [reopenOpen, setReopenOpen] = useState(false);
+  const [registerOpen, setRegisterOpen] = useState(false);
   const [paymentEditOpen, setPaymentEditOpen] = useState(false);
   const [noShowOpen, setNoShowOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
@@ -170,13 +170,10 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
   // Edit form
   const [editForm, setEditForm] = useState({ client_id: "", service_id: "", date: "", time: "", duration_minutes: "60", notes: "", price: 0, days_of_week: [1] as number[], interval_weeks: 1, price_override_reason: "" });
 
-  // Complete form
-  const [amountPaid, setAmountPaid] = useState(0);
+  // Completion (group participant billing) form
   const defaultMethodCode = useDefaultPaymentMethodCode();
   const [paymentMethod, setPaymentMethod] = useState("cash");
   useEffect(() => { setPaymentMethod(defaultMethodCode); }, [apt?.id, defaultMethodCode]);
-  const [paymentStatus, setPaymentStatus] = useState("paid_now");
-  const [paymentDate, setPaymentDate] = useState(new Date().toISOString().split("T")[0]);
   const [groupPaymentState, setGroupPaymentState] = useState("paid_now");
   const [groupPaymentMethod, setGroupPaymentMethod] = useState("cash");
 
@@ -185,19 +182,8 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
       setNotes(apt.notes || "");
       setNotesDirty(false);
       setMode("view");
-      setPaymentStatus("paid_now");
     }
   }, [apt?.id, apt?.notes]);
-
-  // Default to the prepayment option when the client's balance covers the session.
-  useEffect(() => {
-    if (!apt) return;
-    const price = Number(apt.price || 0);
-    if (!apt.group_session_id && Number(clientCredit) >= price - 0.001 && Number(clientCredit) > 0.001) {
-      setPaymentStatus("paid_from_prepayment");
-    }
-  }, [apt?.id, clientCredit]);
-
 
   // Group billing data — must be before early return
   const isGroupSession = !!apt?.group_session_id;
@@ -249,7 +235,6 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
     (s: number, r: any) => s + Number(r.allocated_amount || 0), 0
   );
   const fullyPreallocated = sessionPrice > 0 && alreadyAllocated + 0.001 >= sessionPrice;
-  const partiallyPreallocated = !fullyPreallocated && alreadyAllocated > 0.001;
 
   // When the session is already covered by an existing prepayment or by the
   // client's prepaid balance, the only valid completion outcome is "paid in
@@ -258,57 +243,14 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
   const fullyCoveredByPrepayment =
     !isGroupSession && (fullyPreallocated || (hasPrepayment && prepaymentCovers >= sessionPrice - 0.001));
 
-  const PAYMENT_STATUSES = fullyCoveredByPrepayment
-    ? [
-        fullyPreallocated
-          ? {
-              value: "already_paid",
-              label: t("payment.alreadyPaid"),
-              description: t("payment.alreadyPaidDesc").replace(/\{\s*symbol\s*\}/g, cs).replace(/\{\s*amount\s*\}/g, alreadyAllocated.toFixed(2)),
-            }
-          : {
-              value: "paid_from_prepayment",
-              label: t("payment.paidFromPrepayment"),
-              description: t("payment.paidFromPrepaymentDesc").replace(/\{\s*symbol\s*\}/g, cs).replace(/\{\s*amount\s*\}/g, prepaymentRemainingAfter.toFixed(2)),
-            },
-      ]
-    : [
-        ...(hasPrepayment && !isGroupSession && prepaymentCovers >= sessionPrice - 0.001 ? [{
-          value: "paid_from_prepayment",
-          label: t("payment.paidFromPrepayment"),
-          description: t("payment.paidFromPrepaymentDesc", { symbol: cs, amount: prepaymentRemainingAfter.toFixed(2) }),
-        }] : []),
-        { value: "paid_now", label: t("payment.paidNow"), description: t("payment.paidNowDesc") },
-        { value: "waiting_for_payment", label: t("payment.waitingForPayment"), description: t("payment.waitingForPaymentDesc") },
-      ];
+  const PAYMENT_STATUSES = [
+    { value: "paid_now", label: t("payment.paidNow"), description: t("payment.paidNowDesc") },
+    { value: "waiting_for_payment", label: t("payment.waitingForPayment"), description: t("payment.waitingForPaymentDesc") },
+  ];
 
   const priceStr = `${cs}${sessionPrice.toFixed(2)}`;
-  /** Simplified one-click completion options shown directly in the view panel. */
-  const SIMPLE_COMPLETION_OPTIONS: { value: string; label: string; description: string }[] =
-    fullyCoveredByPrepayment
-      ? [PAYMENT_STATUSES[0]]
-      : [
-          ...(hasPrepayment && !isGroupSession && prepaymentCovers >= sessionPrice - 0.001
-            ? [{
-                value: "paid_from_prepayment",
-                label: t("payment.paidFromPrepayment"),
-                description: t("payment.paidFromPrepaymentDesc", { symbol: cs, amount: prepaymentRemainingAfter.toFixed(2) }),
-              }]
-            : []),
-          { value: "paid_now", label: t("payment.paid"), description: t("sd.paidDesc", { amount: priceStr }) },
-          { value: "waiting_for_payment", label: t("payment.waiting"), description: t("sd.waitingDesc", { amount: priceStr }) },
-        ];
-
-
-
-  const usesPrepaymentCompletion =
-    SIMPLE_COMPLETION_OPTIONS[0]?.value === "paid_from_prepayment" || SIMPLE_COMPLETION_OPTIONS[0]?.value === "already_paid";
   const PM = pmCopy(lang);
-
-  const prepaymentInsufficient =
-    hasPrepayment && !isGroupSession && !fullyCoveredByPrepayment && prepaymentCovers < sessionPrice - 0.001;
-
-
+  const MC = meetingCardCopy(lang);
 
   const PAYMENT_STATUS_STYLES: Record<string, { label: string; color: string }> = {
     unpaid: { label: t("payment.unpaid"), color: "text-destructive" },
@@ -323,7 +265,6 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
 
 
   const statusInfo = STATUSES[apt.status] || STATUSES.scheduled;
-  const stateStyle = getSessionStateStyle(apt);
   const fmtTime = (dateStr: string) => formatScheduledTime(dateStr, use12h);
   const isActive = apt.status === "scheduled" || apt.status === "confirmed" || apt.status === "reminder_sent";
   // If a scheduled/active session is still marked "unpaid" but the client has
@@ -367,7 +308,6 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
         variant: status === "empty" ? "destructive" : undefined,
       });
       invalidatePrepaid(prepaidQc);
-      onOpenChange(false);
     } catch (e: any) {
       const msg = String(e?.message ?? e);
       toast({ title: msg.includes("no_prepaid_sessions") ? PP.noneLeft : describeError(e), variant: "destructive" });
@@ -558,118 +498,32 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
   };
 
   const openComplete = () => {
-    const p = Number(apt.price);
-    
-    setAmountPaid(p);
-    setPaymentMethod(defaultMethodCode);
-    // Priority: session already pre-allocated (prepaid for this slot) > client has unused credit > pay now.
-    setPaymentStatus(
-      fullyPreallocated && !isGroupSession
-        ? "already_paid"
-        : hasPrepayment && !isGroupSession && Number(clientCredit) >= p - 0.001
-          ? "paid_from_prepayment"
-          : "paid_now"
-    );
-
-
     setGroupPaymentState("paid_now");
     setGroupPaymentMethod(defaultMethodCode);
     setMode("complete");
   };
 
-
-  // A paid completion must record exactly one method: the selected one, else the default.
-  const requirePaymentMethod = (status: string): boolean => {
-    const needs = ["paid_now", "paid_in_advance", "already_paid", "partially_paid"].includes(status);
-    if (!needs || isGroupSession || paymentMethod) return true;
-    const msg: Record<string, string> = {
-      en: "Please select a payment method before completing the session as paid.",
-      uk: "Оберіть спосіб оплати перед завершенням сесії як оплаченої.",
-      ru: "Выберите способ оплаты перед завершением сессии как оплаченной.",
-      fr: "Veuillez choisir un mode de paiement avant de clôturer la séance comme payée.",
-      pl: "Wybierz sposób płatności przed zakończeniem sesji jako opłaconej.",
-    };
-    toast({ title: t("common.error"), description: msg[lang] ?? msg.en, variant: "destructive" });
-    return false;
-  };
-
+  /** Detailed group completion (participant billing): the existing paid / awaiting choice for the whole group. */
   const handleComplete = async () => {
-    if (!requirePaymentMethod(paymentStatus)) return;
+    if (!isGroupSession || !groupSessionId || !groupId) return;
     try {
-      if (notesDirty) {
-        await updateAppointment.mutateAsync({ id: apt.id, notes });
-      }
-
-      if (flexibleEnabled && (paymentStatus === "paid_now" || paymentStatus === "paid_from_prepayment")) {
-        setFlexDialogOpen(true);
-        return;
-      }
-
-      if (isGroupSession && groupSessionId && groupId) {
-        await completeGroupSession.mutateAsync({
-          appointmentId: apt.id,
-          groupId,
-          groupSessionId,
-          participants: groupBillingData.map(p => ({
-            clientId: p.clientId,
-            attendanceStatus: p.attendanceStatus,
-            billable: p.billable,
-            amount: p.amount,
-          })),
-          paymentState: groupPaymentState,
-          paymentMethod: groupPaymentMethod,
-        });
-        toast({ title: t("groups.sessionCompleted") });
-      } else if (paymentStatus === "paid_from_prepayment") {
-        const consumed = await completeFromPrepayment.mutateAsync({
-          appointmentId: apt.id, clientId: apt.client_id, price: sessionPrice,
-        });
-        const fullyCovered = consumed + 0.001 >= sessionPrice;
-        toast({
-          title: t("toast.appointmentCompleted"),
-          description: fullyCovered
-            ? t("toast.sessionCompletedFromPrepayment", { symbol: cs, amount: sessionPrice.toFixed(2) })
-            : t("toast.sessionCompletedFromPrepaymentPartial", { symbol: cs, covered: consumed.toFixed(2), remaining: (sessionPrice - consumed).toFixed(2) }),
-        });
-      } else if (paymentStatus === "already_paid") {
-        await completeAppointment.mutateAsync({
-          appointmentId: apt.id, clientId: apt.client_id,
-          price: sessionPrice, paymentMethod, paymentStatus: "already_paid",
-        });
-        toast({
-          title: t("toast.appointmentCompleted"),
-          description: t("toast.sessionAlreadyPaid", { symbol: cs, amount: alreadyAllocated.toFixed(2) }),
-        });
-      } else {
-        await completeAppointment.mutateAsync({
-          appointmentId: apt.id, clientId: apt.client_id,
-          price: sessionPrice, paymentMethod, paymentStatus, paymentDate,
-          amountPaid: (paymentStatus === "paid_now" || paymentStatus === "paid_in_advance") ? amountPaid : undefined,
-        });
-        const overpay = (paymentStatus === "paid_now" || paymentStatus === "paid_in_advance") && amountPaid > sessionPrice + 0.001;
-        const partial = (paymentStatus === "paid_now" || paymentStatus === "paid_in_advance") && amountPaid > 0 && amountPaid < sessionPrice - 0.001;
-        const msg = paymentStatus === "waiting_for_payment"
-          ? t("toast.sessionCompletedExpected")
-          : overpay
-            ? t("toast.sessionCompletedWithPrepayment", { symbol: cs, paid: amountPaid.toFixed(2), prepay: (amountPaid - sessionPrice).toFixed(2) })
-            : partial
-              ? t("toast.partialPaymentRecorded", { symbol: cs, paid: amountPaid.toFixed(2), debt: (sessionPrice - amountPaid).toFixed(2) })
-              : t("toast.sessionCompletedIncome", { symbol: cs, amount: sessionPrice.toString() });
-        toast({ title: t("toast.appointmentCompleted"), description: msg });
-      }
-
-      // Open session notes dialog once, only if notes were not yet created for this session.
-      const alreadyHasNotes = !!currentNotes && (
-        !!currentNotes.session_summary || !!currentNotes.homework_text || !!currentNotes.transference || !!currentNotes.has_homework
-      );
-      if (!isGroupSession && apt?.id && apt?.client_id && !alreadyHasNotes) {
-        setNotesDialogAppointmentId(apt.id);
-        setNotesDialogMode("post-complete");
-        setNotesDialogOpen(true);
-      } else {
-        onOpenChange(false);
-      }
-
+      if (notesDirty) await updateAppointment.mutateAsync({ id: apt.id, notes });
+      await completeGroupSession.mutateAsync({
+        appointmentId: apt.id,
+        groupId,
+        groupSessionId,
+        participants: groupBillingData.map(p => ({
+          clientId: p.clientId,
+          attendanceStatus: p.attendanceStatus,
+          billable: p.billable,
+          amount: p.amount,
+        })),
+        paymentState: groupPaymentState,
+        paymentMethod: groupPaymentMethod,
+      });
+      qc.invalidateQueries({ queryKey: ["group-session-payments", groupSessionId] });
+      toast({ title: t("groups.sessionCompleted") });
+      setMode("view");
     } catch (e: any) {
       toast({ title: t("common.error"), description: describeError(e.message), variant: "destructive" });
     }
@@ -704,69 +558,54 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
         paymentState: state,
         paymentMethod: groupPaymentMethod,
       });
+      qc.invalidateQueries({ queryKey: ["group-session-payments", groupSessionId] });
       toast({
-        title: t("toast.appointmentCompleted"),
+        title: MC.completedTitle,
         description: state === "waiting_for_payment"
-          ? t("toast.sessionCompletedExpected")
+          ? MC.completedExpected.replace("{amount}", `${cs}${groupBillingSummary.expectedAmount.toFixed(2)}`)
           : t("toast.sessionCompletedIncome", { symbol: cs, amount: groupBillingSummary.expectedAmount.toFixed(2) }),
       });
-      onOpenChange(false);
     } catch (e: any) {
       toast({ title: t("common.error"), description: describeError(e.message), variant: "destructive" });
     }
   };
 
   /**
-   * One-click completion used by the simplified Session Details panel.
-   * Uses the currently selected radio option, records income / expected
-   * payment exactly once and closes the panel without extra confirmation.
+   * Close the meeting. Never records a new payment: `choice` is the outcome of
+   * completionRoute, so money already received is applied by the existing
+   * rules and anything else stays outstanding for a separate payment action.
    */
-  const handleQuickComplete = async (statusOverride?: string) => {
-
-    const paymentStatusChoice = statusOverride ?? paymentStatus;
-    if (!requirePaymentMethod(paymentStatusChoice)) return;
-
-
+  const handleQuickComplete = async (choice: "already_paid" | "paid_from_prepayment" | "waiting_for_payment") => {
     if (completeAppointment.isPending || completeFromPrepayment.isPending || completeFlexible.isPending) return;
-    if (!isActive) return;
-    // Flexible session price: the therapist enters the amount actually received.
-    if (flexibleEnabled && (paymentStatusChoice === "paid_now" || paymentStatusChoice === "paid_from_prepayment")) {
+    // Flexible price: the therapist confirms the amount taken from the prepaid balance.
+    if (flexibleEnabled && choice === "paid_from_prepayment") {
       setFlexDialogOpen(true);
       return;
     }
     try {
       if (notesDirty) await updateAppointment.mutateAsync({ id: apt.id, notes });
-      if (paymentStatusChoice === "paid_from_prepayment") {
+      if (choice === "paid_from_prepayment") {
         await completeFromPrepayment.mutateAsync({
           appointmentId: apt.id, clientId: apt.client_id, price: sessionPrice,
-        });
-      } else if (paymentStatusChoice === "already_paid") {
-        await completeAppointment.mutateAsync({
-          appointmentId: apt.id, clientId: apt.client_id,
-          price: sessionPrice, paymentMethod, paymentStatus: "already_paid",
         });
       } else {
         await completeAppointment.mutateAsync({
           appointmentId: apt.id, clientId: apt.client_id,
-          price: sessionPrice, paymentMethod, paymentStatus: paymentStatusChoice,
-          paymentDate: new Date().toISOString().split("T")[0],
-          amountPaid: paymentStatusChoice === "paid_now" ? sessionPrice : undefined,
+          price: sessionPrice, paymentMethod, paymentStatus: choice,
         });
       }
       toast({
-        title: t("toast.appointmentCompleted"),
-        description: paymentStatusChoice === "waiting_for_payment"
-          ? t("toast.sessionCompletedExpected")
-          : t("toast.sessionCompletedIncome", { symbol: cs, amount: sessionPrice.toFixed(2) }),
+        title: MC.completedTitle,
+        description: choice === "waiting_for_payment"
+          ? MC.completedExpected.replace("{amount}", priceStr)
+          : choice === "paid_from_prepayment"
+            ? t("toast.sessionCompletedFromPrepayment", { symbol: cs, amount: sessionPrice.toFixed(2) })
+            : t("toast.sessionAlreadyPaid", { symbol: cs, amount: alreadyAllocated.toFixed(2) }),
       });
-
-      onOpenChange(false);
     } catch (e: any) {
       toast({ title: t("common.error"), description: describeError(e.message), variant: "destructive" });
     }
   };
-
-
 
   const handleFlexibleConfirm = async ({ actualAmount, paymentDate: payDate, source }: {
     actualAmount: number; paymentDate: string; source: "new_payment" | "prepaid_balance";
@@ -786,7 +625,6 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
         title: t("toast.appointmentCompleted"),
         description: `${t("flexPrice.actualReceived")}: ${cs}${actualAmount.toFixed(2)}`,
       });
-      onOpenChange(false);
     } catch (e: any) {
       toast({ title: t("common.error"), description: describeError(e.message), variant: "destructive" });
     }
@@ -856,36 +694,61 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
   };
 
 
+  const route = completionRoute({
+    isGroup: isGroupSession,
+    prepaidSessionsMode: prepaidMode,
+    prepaidSessionsLeft: prepaidLeft,
+    price: sessionPrice,
+    alreadyAllocated,
+    creditBalance: Number(clientCredit),
+  });
+  const pay = meetingPaymentSummary({
+    status: apt.status, paymentStatus: apt.payment_status, price: sessionPrice, allocated: alreadyAllocated,
+  });
+  // Money can be registered for a completed meeting that still owes something,
+  // or ahead of time for a scheduled one that no prepayment already covers.
+  const canRegisterPayment = !isGroupSession && !!apt.client_id && pay.outstanding > 0.001 &&
+    (apt.status === "completed" || (isActive && route === "waiting_for_payment"));
+  const completing = completeAppointment.isPending || completeFromPrepayment.isPending ||
+    completeFlexible.isPending || completeGroupSession.isPending || prepaidBusy;
+  const completeMeeting = () => {
+    if (isGroupSession) return isActive ? handleGroupQuickComplete("waiting_for_payment") : openComplete();
+    if (route === "prepaid_session") return completeFromPrepaidSessions();
+    return handleQuickComplete(route);
+  };
+
   return (
     <>
       <Sheet open={open} onOpenChange={onOpenChange}>
         <SheetContent className="w-full sm:max-w-xl overflow-y-auto">
-          <SheetHeader className="pb-4 space-y-3 text-left">
-            <SheetTitle className="flex items-center gap-2 text-2xl font-bold">
-              {isGroupSession && <Users className="h-5 w-5" />}
-              <span>{isGroupSession ? (groupName || t("groups.groupSession")) : t("session.title")}</span>
+          <SheetHeader className="pb-3 space-y-2 text-left">
+            <SheetTitle className="flex items-center gap-2 pr-6 text-xl font-bold leading-tight">
+              {isGroupSession && <Users className="h-5 w-5 shrink-0" />}
+              <span className="min-w-0 break-words">
+                {isGroupSession ? (groupName || t("groups.groupSession")) : (apt.clients?.name || t("session.title"))}
+              </span>
             </SheetTitle>
-            <div className="flex flex-wrap items-center gap-2 [&>*]:gap-1.5 [&>*]:rounded-full [&>*]:border-border [&>*]:bg-card [&>*]:px-3 [&>*]:py-1 [&>*]:text-xs [&>*]:font-medium [&>*]:text-foreground">
-              <Badge variant="outline" className="bg-muted/60">
-                <CalendarIcon className="h-3.5 w-3.5" />{statusInfo.label}
-              </Badge>
-              <Badge variant="outline">
-                <Clock className="h-3.5 w-3.5" />
-                {(t as any)(stateStyle.labelKey) || stateStyle.labelFallback}
-              </Badge>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span data-testid="meeting-status" className={cn("inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold", statusInfo.color)}>
+                {statusInfo.label}
+              </span>
               {isGroupSession && (
-                <Badge variant="outline"><Users className="h-3.5 w-3.5" />{t("groups.groupSession")}</Badge>
+                <Badge variant="outline" className="gap-1 rounded-full bg-card px-2.5 py-0.5 text-xs font-medium"><Users className="h-3 w-3" />{t("groups.groupSession")}</Badge>
               )}
               {apt.recurring_rule_id && (
-                <Badge variant="outline"><Repeat className="h-3.5 w-3.5" />{t("recurring.badge")}</Badge>
+                <Badge variant="outline" className="gap-1 rounded-full bg-card px-2.5 py-0.5 text-xs font-medium"><Repeat className="h-3 w-3" />{t("recurring.badge")}</Badge>
               )}
             </div>
           </SheetHeader>
 
           {mode === "view" && (
-            <div className="space-y-5">
-              {/* Session info */}
-              <div className="rounded-xl border border-border bg-card p-4 space-y-3.5 text-sm shadow-card [&>div]:items-center">
+            <div className="space-y-4">
+              {/* Meeting: who, what and when, with the actions that change the meeting itself */}
+              <section aria-label={MC.meeting} data-testid="meeting-section" className="rounded-xl border border-border bg-card p-4 shadow-card">
+                <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-foreground">
+                  <CalendarIcon className="h-4 w-4" />{MC.meeting}
+                </h3>
+                <div className="space-y-3 text-sm [&>div]:items-center [&>div]:gap-3">
                 {isGroupSession ? (
                   <div className="flex justify-between">
                     <span className="flex items-center gap-2.5 text-muted-foreground"><Users className="h-4 w-4" />{t("groups.group")}</span>
@@ -942,44 +805,6 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
                   <span className="flex items-center gap-2.5 text-muted-foreground"><Clock className="h-4 w-4" />{t("calendar.duration")}</span>
                   <span className="font-medium text-foreground">{apt.duration_minutes} {t("common.min")}</span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="flex items-center gap-2.5 text-muted-foreground"><CreditCard className="h-4 w-4" />{flexApplied ? t("flexPrice.standardPrice") : t("calendar.price")}</span>
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold text-foreground">{cs}{(flexApplied ? flexStandardPrice : Number(apt.price)).toFixed(2)}</span>
-                    {(apt as any).price_override_reason && <Badge variant="outline" className="text-[10px]">{t("pricing.overridden")}</Badge>}
-                  </div>
-                </div>
-                {flexApplied && (
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">{t("flexPrice.actualReceived")}</span>
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-foreground">{cs}{Number(apt.price).toFixed(2)}</span>
-                      {showsFlexibleLabel(flexStandardPrice, Number(apt.price)) && (
-                        <Badge variant="outline" className="text-[10px]">{t("flexPrice.applied")}</Badge>
-                      )}
-                    </div>
-                  </div>
-                )}
-                {(apt as any).price_override_reason && (
-                  <div className="bg-muted/50 rounded-md p-2">
-                    <p className="text-xs text-muted-foreground italic">💰 {(apt as any).price_override_reason}</p>
-                  </div>
-                )}
-                <div className="flex justify-between">
-                  <span className="flex items-center gap-2.5 text-muted-foreground"><Coins className="h-4 w-4" />{PM.payStatus}</span>
-                  <span className={cn("rounded-full px-3 py-1 text-xs font-semibold", payInfo.color, payInfo.color.includes("destructive") ? "bg-destructive/10" : payInfo.color.includes("success") ? "bg-success/10" : "bg-muted")}>{payInfo.label}</span>
-                </div>
-                {hasPrepayment && isActive && !isGroupSession && (
-                  <div className="flex justify-between items-center rounded-md bg-primary/5 border border-primary/20 px-2 py-1.5">
-                    <span className="text-xs text-muted-foreground">{t("prepayment.balance")}</span>
-                    <span className="text-xs font-semibold text-primary">
-                      +{cs}{Number(clientCredit).toFixed(2)}
-                      {sessionPrice > 0
-                        ? ` · ${t("prepayment.sessionsShort").replace(/\{\s*count\s*\}/g, String(Math.floor(Number(clientCredit) / sessionPrice)))}`
-                        : ""}
-                    </span>
-                  </div>
-                )}
                 {showConfirmationState && (
                   <div className="flex justify-between items-center">
                     <span className="flex items-center gap-2.5 text-muted-foreground"><FileText className="h-4 w-4" />{t("confirmation.status")}</span>
@@ -1006,33 +831,41 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
                     <span className="font-medium text-destructive text-xs text-right max-w-[60%]">{apt.cancellation_reason}</span>
                   </div>
                 )}
-              </div>
-
-              {/* Quick actions — tertiary, neutral */}
-              {isActive && !isGroupSession && (
-                <section className="space-y-3 border-t border-border pt-4">
-                  <h3 className="flex items-center gap-2 text-base font-semibold text-foreground">
-                    <Zap className="h-4 w-4" />
-                    {({ uk: "Швидкі дії", ru: "Быстрые действия", pl: "Szybkie akcje", fr: "Actions rapides" } as Record<string, string>)[lang] ?? "Quick actions"}
-                  </h3>
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    {canSendReminder && clientRequiresConfirmation && (
-                      <Button variant="outline" onClick={handleSendReminder} disabled={sendingReminder}
-                        className="h-auto min-h-11 whitespace-normal rounded-xl bg-card px-3 py-2 text-xs font-medium text-foreground hover:bg-accent-soft">
-                        <Bell className="h-4 w-4 mr-2 shrink-0" />
-                        {apt.confirmation_status === "pending" ? t("confirmation.pending") : t("confirmation.requestConfirmation")}
-                      </Button>
-                    )}
-                    {canSendReminder && (
-                      <Button variant="outline" onClick={handleSendReminder} disabled={sendingReminder}
-                        className="h-auto min-h-11 whitespace-normal rounded-xl bg-card px-3 py-2 text-xs font-medium text-foreground hover:bg-accent-soft">
-                        <Send className="h-4 w-4 mr-2 shrink-0" />
-                        {sendingReminder ? "..." : t("confirmation.sendReminder")}
-                      </Button>
-                    )}
-                  </div>
-                </section>
-              )}
+                </div>
+                <div className="mt-4 flex flex-wrap gap-2 border-t border-border pt-3">
+                  <Button variant="outline" size="sm" onClick={openEdit}>
+                    <Pencil className="h-3.5 w-3.5 mr-1.5" /> {MC.editReschedule}
+                  </Button>
+                  {isActive && canSendReminder && clientRequiresConfirmation && (
+                    <Button variant="outline" size="sm" onClick={handleSendReminder} disabled={sendingReminder}>
+                      <Bell className="h-3.5 w-3.5 mr-1.5" />
+                      {apt.confirmation_status === "pending" ? t("confirmation.pending") : t("confirmation.requestConfirmation")}
+                    </Button>
+                  )}
+                  {isActive && canSendReminder && (
+                    <Button variant="outline" size="sm" onClick={handleSendReminder} disabled={sendingReminder}>
+                      <Send className="h-3.5 w-3.5 mr-1.5" />
+                      {sendingReminder ? "..." : t("confirmation.sendReminder")}
+                    </Button>
+                  )}
+                  {!isActive && (
+                    <Button variant="outline" size="sm" onClick={() => setReopenOpen(true)} disabled={reopenAppointment.isPending}>
+                      <Clock className="h-3.5 w-3.5 mr-1.5" /> {MC.reopen}
+                    </Button>
+                  )}
+                  {!isActive && apt.status !== "completed" && (
+                    <Button variant="outline" size="sm" onClick={completeMeeting} disabled={completing}>
+                      <CheckCircle className="h-3.5 w-3.5 mr-1.5" /> {t("calendar.complete")}
+                    </Button>
+                  )}
+                  {apt.status !== "cancelled" && (
+                    <Button variant="ghost" size="sm" onClick={() => setCancelOpen(true)}
+                      className="text-destructive hover:bg-destructive/5 hover:text-destructive">
+                      <XCircle className="h-3.5 w-3.5 mr-1.5" /> {t("cancelSession.title")}
+                    </Button>
+                  )}
+                </div>
+              </section>
 
               {/* Group attendance tracking */}
               {isGroupSession && groupAttendance.length > 0 && (
@@ -1087,12 +920,49 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
                 </div>
               )}
 
-              {/* Group session payment summary (for completed sessions) */}
-              {isGroupSession && apt.status === "completed" && existingPayments.length > 0 && (
-                <div className="space-y-3">
-                  <Label className="flex items-center gap-2 text-sm font-semibold">
-                    <DollarSign className="h-4 w-4 text-primary" /> {t("groups.participantBilling")}
-                  </Label>
+              {/* Payment: money for this meeting, kept apart from closing the meeting */}
+              <section aria-label={MC.payment} data-testid="payment-section" className="rounded-xl border border-border bg-card p-4 shadow-card">
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                    <Coins className="h-4 w-4" />{MC.payment}
+                  </h3>
+                  <span data-testid="payment-status" className={cn("rounded-full px-2.5 py-0.5 text-xs font-semibold", payInfo.color,
+                    payInfo.color.includes("destructive") ? "bg-destructive/10" : payInfo.color.includes("success") ? "bg-success/10" : payInfo.color.includes("warning") ? "bg-warning/10" : "bg-muted")}>
+                    {payInfo.label}
+                  </span>
+                </div>
+
+                {!isGroupSession && (
+                  <dl className="grid grid-cols-3 gap-2 text-center">
+                    <div className="rounded-lg bg-muted/40 px-2 py-2">
+                      <dt className="text-[11px] text-muted-foreground">{t("calendar.price")}</dt>
+                      <dd data-testid="payment-price" className="text-sm font-semibold tabular-nums text-foreground">{cs}{pay.price.toFixed(2)}</dd>
+                    </div>
+                    <div className="rounded-lg bg-muted/40 px-2 py-2">
+                      <dt className="text-[11px] text-muted-foreground">{MC.paid}</dt>
+                      <dd data-testid="payment-paid" className={cn("text-sm font-semibold tabular-nums", pay.paid > 0.001 ? "text-success" : "text-foreground")}>
+                        {pay.state === "none" ? "—" : `${cs}${pay.paid.toFixed(2)}`}
+                      </dd>
+                    </div>
+                    <div className="rounded-lg bg-muted/40 px-2 py-2">
+                      <dt className="text-[11px] text-muted-foreground">{MC.outstanding}</dt>
+                      <dd data-testid="payment-outstanding" className={cn("text-sm font-semibold tabular-nums", !isActive && pay.outstanding > 0.001 ? "text-destructive" : "text-foreground")}>
+                        {pay.state === "none" ? "—" : `${cs}${pay.outstanding.toFixed(2)}`}
+                      </dd>
+                    </div>
+                  </dl>
+                )}
+
+                {isGroupSession && apt.status !== "completed" && (
+                  <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted/40 p-3 text-sm">
+                    <span className="text-muted-foreground">{t("groups.billableParticipants")}</span>
+                    <span className="text-right font-medium">{groupBillingSummary.billableCount} / {groupBillingSummary.total}</span>
+                    <span className="text-muted-foreground">{t("groups.expectedAmount")}</span>
+                    <span className="text-right font-semibold tabular-nums">{cs}{groupBillingSummary.expectedAmount.toFixed(2)}</span>
+                  </div>
+                )}
+                {isGroupSession && apt.status === "completed" && existingPayments.length > 0 && (
+                  <div className="space-y-2">
                   <div className="space-y-1.5">
                     {existingPayments.map((ep: any) => (
                       <div key={ep.id} className="flex items-center justify-between p-2 rounded-lg bg-muted/20 text-sm">
@@ -1120,9 +990,71 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
                       {cs}{existingPayments.filter((ep: any) => ep.billing_rule_applied).reduce((s: number, ep: any) => s + Number(ep.amount), 0).toFixed(2)}
                     </span>
                   </div>
-                </div>
-              )}
+                  </div>
+                )}
 
+                <div className="mt-3 space-y-2 text-sm empty:hidden">
+                  {flexApplied && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-muted-foreground">{MC.standardPrice}</span>
+                      <span className="flex items-center gap-2">
+                        <span className="font-medium tabular-nums">{cs}{flexStandardPrice.toFixed(2)}</span>
+                        {showsFlexibleLabel(flexStandardPrice, Number(apt.price)) && (
+                          <Badge variant="outline" className="text-[10px]">{t("flexPrice.applied")}</Badge>
+                        )}
+                      </span>
+                    </div>
+                  )}
+                  {(apt as any).price_override_reason && (
+                    <div className="flex items-start gap-2 rounded-md bg-muted/50 p-2">
+                      <Badge variant="outline" className="shrink-0 text-[10px]">{t("pricing.overridden")}</Badge>
+                      <p className="text-xs italic text-muted-foreground">{(apt as any).price_override_reason}</p>
+                    </div>
+                  )}
+                  {hasPrepayment && isActive && !isGroupSession && (
+                    <div className="flex items-center justify-between rounded-md border border-primary/20 bg-primary/5 px-2 py-1.5">
+                      <span className="text-xs text-muted-foreground">{t("prepayment.balance")}</span>
+                      <span className="text-xs font-semibold text-primary">
+                        +{cs}{Number(clientCredit).toFixed(2)}
+                        {sessionPrice > 0
+                          ? ` · ${t("prepayment.sessionsShort").replace(/\{\s*count\s*\}/g, String(Math.floor(Number(clientCredit) / sessionPrice)))}`
+                          : ""}
+                      </span>
+                    </div>
+                  )}
+                  {isActive && prepaidMode && prepaidLeft <= 0 && (
+                    <p className="rounded-lg border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">{PP.noneLeft}</p>
+                  )}
+                  {isActive && (
+                    <p data-testid="payment-hint" className="text-xs text-muted-foreground">
+                      {isGroupSession || route === "waiting_for_payment" ? MC.noAutoPayment
+                        : route === "paid_from_prepayment" ? MC.coveredByPrepayment.replace("{amount}", priceStr)
+                        : route === "already_paid" ? MC.alreadyPaid
+                        : PP.left.replace("{n}", String(prepaidLeft))}
+                    </p>
+                  )}
+                </div>
+
+                {(canRegisterPayment || !isActive || isGroupSession) && (
+                  <div className="mt-3 flex flex-wrap gap-2 border-t border-border pt-3">
+                    {canRegisterPayment && (
+                      <Button size="sm" variant={isActive ? "outline" : "default"} data-testid="register-payment" onClick={() => setRegisterOpen(true)}>
+                        <CreditCard className="h-3.5 w-3.5 mr-1.5" /> {MC.registerPayment}
+                      </Button>
+                    )}
+                    {isActive && isGroupSession && (
+                      <Button size="sm" variant="outline" onClick={openComplete}>
+                        <Users className="h-3.5 w-3.5 mr-1.5" /> {t("groups.participantBilling")}
+                      </Button>
+                    )}
+                    {!isActive && (
+                      <Button size="sm" variant="ghost" onClick={() => setPaymentEditOpen(true)}>
+                        <Pencil className="h-3.5 w-3.5 mr-1.5" /> {MC.editPayment}
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </section>
 
               {/* Previous session notes */}
               {previousNotes && (previousNotes.session_summary || previousNotes.homework_text || previousNotes.transference || previousNotes.has_homework) && (
@@ -1285,16 +1217,6 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
                 </div>
               )}
 
-
-
-
-              {/* Payment method — horizontal radio cards (hidden when the session is covered by prepayment) */}
-              {isActive && !isGroupSession && (
-                <div className="border-t border-border pt-4">
-                  <PaymentMethodCards value={paymentMethod} onChange={setPaymentMethod} />
-                </div>
-              )}
-
               {/* Notes */}
               {!isGroupSession && (
                 <section className="space-y-2">
@@ -1319,7 +1241,7 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
                   <Textarea
                     value={notes}
                     onChange={(e) => { setNotes(e.target.value); setNotesDirty(true); }}
-                    placeholder={PM.notesPlaceholder}
+                    placeholder={t("session.notesPlaceholder")}
                     className="min-h-[72px] rounded-xl bg-card"
                   />
                   {/* Outside the completion flow, notes need their own save action. */}
@@ -1345,156 +1267,24 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
                 </section>
               )}
 
-              {/* Complete session — one strong CTA + one neutral secondary */}
-              {isActive && prepaidMode && prepaidLeft > 0 && (
-                <div className="sticky bottom-0 -mx-6 space-y-2 border-t border-border bg-background px-6 pb-2 pt-4">
-                  <Button className="h-12 w-full whitespace-normal rounded-xl text-sm font-semibold shadow-glow" disabled={prepaidBusy}
-                    onClick={completeFromPrepaidSessions}>
-                    <Check className="h-4 w-4 mr-2 shrink-0" />
-                    {prepaidBusy ? t("calendar.saving") : PP.completeBtn}
-                  </Button>
-                  <p className="text-center text-xs text-muted-foreground">{PP.left.replace("{n}", String(prepaidLeft))}</p>
-                </div>
-              )}
-              {isActive && prepaidMode && prepaidLeft <= 0 && (
-                <p className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">{PP.noneLeft}</p>
-              )}
-              {isActive && !isGroupSession && !(prepaidMode && prepaidLeft > 0) && (
-                <div className="sticky bottom-0 -mx-6 space-y-2 border-t border-border bg-background px-6 pb-2 pt-4">
-                  {(() => {
-                    const busy = completeAppointment.isPending || completeFromPrepayment.isPending;
-                    const primaryValue = usesPrepaymentCompletion ? SIMPLE_COMPLETION_OPTIONS[0].value : "paid_now";
-                    return (
-                      <div className={cn("grid gap-3", usesPrepaymentCompletion ? "sm:grid-cols-2 [&>*:first-child]:sm:col-span-2" : "sm:grid-cols-[1.15fr_1fr]")}>
-                        <Button className="h-12 w-full whitespace-normal rounded-xl text-sm font-semibold shadow-glow" disabled={busy}
-                          onClick={() => handleQuickComplete(primaryValue)}>
-                          <Check className="h-4 w-4 mr-2 shrink-0" />
-                          {busy ? t("calendar.saving")
-                            : primaryValue === "paid_from_prepayment" ? PM.completePrepay
-                            : primaryValue === "paid_now" ? t("sd.paidComplete")
-                            : `${SIMPLE_COMPLETION_OPTIONS[0].label} · ${t("calendar.complete")}`}
-                        </Button>
-                        {usesPrepaymentCompletion && (
-                          <Button variant="outline" disabled={busy}
-                            className="h-12 w-full whitespace-normal rounded-xl bg-card text-sm font-medium text-foreground hover:bg-muted"
-                            onClick={() => handleQuickComplete("paid_now")}>
-                            <Check className="h-4 w-4 mr-2 shrink-0" />
-                            {t("sd.paidComplete")}
-                          </Button>
-                        )}
-                        {(
-                          <Button variant="outline" disabled={busy}
-                            className="h-12 w-full whitespace-normal rounded-xl bg-card text-sm font-medium text-foreground hover:bg-muted"
-                            onClick={() => handleQuickComplete("waiting_for_payment")}>
-                            <Clock className="h-4 w-4 mr-2 shrink-0" />
-                            {t("sd.waitingComplete")}
-                          </Button>
-                        )}
-                      </div>
-                    );
-                  })()}
-                </div>
-              )}
-
-
-              {isActive && isGroupSession && (
-                <div className="sticky bottom-0 -mx-6 space-y-2.5 border-t border-border bg-background px-6 pb-2 pt-4">
-                  {[
-                    { value: "paid_now", label: t("sd.paidComplete"), icon: "check" as const },
-                    { value: "waiting_for_payment", label: t("sd.waitingComplete"), icon: "clock" as const },
-                  ].map((opt, i) => (
-                    <Button
-                      key={opt.value}
-                      variant={i === 0 ? "default" : "outline"}
-                      className={cn(
-                        "h-12 w-full rounded-xl text-sm font-semibold",
-                        i !== 0 && "border-primary/40 text-primary hover:bg-primary/10 hover:text-primary",
-                      )}
-                      onClick={() => handleGroupQuickComplete(opt.value)}
-                      disabled={
-                        completeGroupSession.isPending ||
-                        groupAttendanceLoading ||
-                        groupDataLoading ||
-                        groupBillingData.length === 0
-                      }
-                    >
-                      {opt.icon === "clock"
-                        ? <Clock className="h-4 w-4 mr-2" />
-                        : <CheckCircle className="h-4 w-4 mr-2" />}
-                      {completeGroupSession.isPending ? t("calendar.saving") : opt.label}
-                    </Button>
-                  ))}
-                  <Button
-                    variant="ghost"
-                    className="h-10 w-full rounded-xl text-sm font-medium text-muted-foreground"
-                    onClick={openComplete}
-                  >
-                    <Users className="h-4 w-4 mr-2" /> {t("groups.participantBilling")}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    className="h-12 w-full rounded-xl border-destructive/40 text-sm font-semibold text-destructive hover:bg-destructive/10 hover:text-destructive"
-                    onClick={() => setCancelOpen(true)}
-                  >
-                    <XCircle className="h-4 w-4 mr-2" /> {t("cancelSession.title")}
-                  </Button>
-                </div>
-              )}
-
-
-              {!isActive && (
-                <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3">
-                  <p className="text-xs text-muted-foreground">{t("session.changeStatusHint") || "This session is finalized. You can reopen it or change its outcome."}</p>
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={async () => {
-                        try {
-                          await reopenAppointment.mutateAsync({ id: apt.id });
-                          toast({ title: t("session.reopened") || "Session reopened" });
-                          onOpenChange(false);
-                        } catch (e: any) {
-                          toast({ title: t("common.error"), description: describeError(e.message), variant: "destructive" });
-                        }
-                      }}
-                      disabled={reopenAppointment.isPending}
-                    >
-                      <Clock className="h-3.5 w-3.5 mr-1" /> {t("session.reopen") || "Reopen session"}
-                    </Button>
-                    {apt.status !== "completed" && (
-                      <Button variant="outline" size="sm" onClick={openComplete}>
-                        <CheckCircle className="h-3.5 w-3.5 mr-1" /> {t("calendar.complete")}
-                      </Button>
-                    )}
-                    {apt.status !== "cancelled" && (
-                      <Button variant="outline" size="sm" onClick={() => setCancelOpen(true)} className="text-destructive hover:text-destructive">
-                        <XCircle className="h-3.5 w-3.5 mr-1" /> {t("cancelSession.title")}
-                      </Button>
-                    )}
-                    <Button variant="outline" size="sm" onClick={() => setPaymentEditOpen(true)}>
-                      <DollarSign className="h-3.5 w-3.5 mr-1" /> {t("editChoice.payment") || "Edit payment"}
-                    </Button>
-                  </div>
-                </div>
-              )}
-
-              <div className="flex items-center justify-between gap-1 border-t border-border pt-3 [&>*]:flex-1">
-                <Button variant="ghost" size="sm" className="font-semibold text-foreground" onClick={() => setEditChoiceOpen(true)}>
-                  <Pencil className="h-4 w-4 mr-1.5" /> {t("calendar.edit")}
-                </Button>
-                {isActive && (
-                  <Button variant="ghost" size="sm" className="border-x border-border rounded-none font-semibold text-primary hover:text-primary hover:bg-primary/5"
-                    onClick={() => setCancelOpen(true)}>
-                    <XCircle className="h-4 w-4 mr-1.5" /> {t("cancelSession.title")}
-                  </Button>
-                )}
-                <Button variant="ghost" size="sm" className="font-semibold text-destructive hover:text-destructive hover:bg-destructive/5"
+              <div className="flex justify-end">
+                <Button variant="ghost" size="sm" className="text-muted-foreground hover:bg-destructive/5 hover:text-destructive"
                   onClick={() => apt.recurring_rule_id ? setRecurDeleteOpen(true) : setDeleteOpen(true)}>
-                  <Trash2 className="h-4 w-4 mr-1.5" /> {t("calendar.delete")}
+                  <Trash2 className="h-3.5 w-3.5 mr-1.5" /> {MC.remove}
                 </Button>
               </div>
 
+              {/* One primary action: close the meeting. Payment is never recorded here. */}
+              {isActive && (
+                <div className="sticky bottom-0 -mx-4 border-t border-border bg-background px-4 pb-2 pt-3 sm:-mx-6 sm:px-6">
+                  <Button data-testid="complete-meeting" className="h-12 w-full whitespace-normal rounded-xl text-sm font-semibold shadow-glow"
+                    disabled={completing || (isGroupSession && (groupAttendanceLoading || groupDataLoading || groupBillingData.length === 0))}
+                    onClick={completeMeeting}>
+                    <Check className="h-4 w-4 mr-2 shrink-0" />
+                    {completing ? t("calendar.saving") : MC.completeMeeting}
+                  </Button>
+                </div>
+              )}
             </div>
           )}
 
@@ -1600,174 +1390,6 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
             </div>
           )}
 
-          {mode === "complete" && !isGroupSession && (
-            <div className="space-y-5">
-              <p className="text-sm text-muted-foreground">{t("calendar.confirmOutcome")}</p>
-
-              {/* Pre-allocated prepayment banner (income already linked to this session) */}
-              {(fullyPreallocated || partiallyPreallocated) && (
-                <div className="rounded-lg border border-success/30 bg-success/5 p-3 text-sm">
-                  <p className="font-medium text-foreground">
-                    {fullyPreallocated
-                      ? t("prepayment.sessionAlreadyCovered").replace(/\{\s*symbol\s*\}/g, cs).replace(/\{\s*amount\s*\}/g, alreadyAllocated.toFixed(2))
-                      : t("prepayment.sessionPartiallyCovered").replace(/\{\s*symbol\s*\}/g, cs).replace(/\{\s*covered\s*\}/g, alreadyAllocated.toFixed(2)).replace(/\{\s*remaining\s*\}/g, (sessionPrice - alreadyAllocated).toFixed(2))}
-                  </p>
-                </div>
-              )}
-
-              {/* Prepayment banner (unused client credit) */}
-              {hasPrepayment && !prepaymentInsufficient && (
-                <div className="rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm">
-                  <p className="font-medium text-foreground">
-                    {t("prepayment.clientHasCredit").replace(/\{\s*symbol\s*\}/g, cs).replace(/\{\s*amount\s*\}/g, Number(clientCredit).toFixed(2))}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    {sessionPrice > 0
-                      ? t("prepayment.coversApproxSessions").replace(/\{\s*count\s*\}/g, String(Math.floor(Number(clientCredit) / sessionPrice)))
-                      : null}
-                  </p>
-                </div>
-              )}
-
-              {/* Insufficient prepayment warning */}
-              {prepaymentInsufficient && (
-                <div className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
-                  <p className="font-medium text-foreground">
-                    {t("prepayment.insufficientWarning")}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    {t("prepayment.insufficientDetails", {
-                      symbol: cs,
-                      balance: Number(clientCredit).toFixed(2),
-                      price: sessionPrice.toFixed(2),
-                    })}
-                  </p>
-                </div>
-              )}
-
-
-
-              {/* Notes before completing */}
-              <div className="space-y-2">
-                <Label className="flex items-center gap-1.5"><FileText className="h-3.5 w-3.5" /> {t("session.notes")}</Label>
-                <Textarea
-                  placeholder={t("session.notesPlaceholder")}
-                  value={notes}
-                  onChange={(e) => { setNotes(e.target.value); setNotesDirty(true); }}
-                  className="min-h-[80px] text-sm"
-                />
-              </div>
-
-
-              <div className="space-y-2">
-                <Label>{t("calendar.paymentStatus")}</Label>
-                <div className="space-y-2">
-                  {PAYMENT_STATUSES.map(ps => (
-                    <button key={ps.value} onClick={() => setPaymentStatus(ps.value)}
-                      disabled={fullyCoveredByPrepayment}
-                      className={cn("w-full text-left p-3 rounded-lg border transition-colors",
-                        paymentStatus === ps.value ? "bg-primary/10 border-primary" : "bg-card border-border hover:bg-muted",
-                        fullyCoveredByPrepayment && "cursor-default opacity-100"
-                      )}>
-                      <p className="text-sm font-medium text-foreground">{ps.label}</p>
-                      <p className="text-xs text-muted-foreground">{ps.description}</p>
-                    </button>
-                  ))}
-                </div>
-                {fullyCoveredByPrepayment && (
-                  <p className="text-xs text-muted-foreground">
-                    {t("prepayment.lockedNote")}
-                  </p>
-                )}
-              </div>
-
-              {paymentStatus !== "waiting_for_payment" && (
-                <PaymentMethodPicker value={paymentMethod} onChange={setPaymentMethod} />
-              )}
-
-              {(paymentStatus === "paid_now" || paymentStatus === "paid_in_advance") && (
-                <>
-                  <div className="space-y-2">
-                    <Label>{t("prepayment.amountReceived")}</Label>
-                    <Input type="number" step="0.01" min={0} value={amountPaid}
-                      onChange={e => setAmountPaid(parseFloat(e.target.value) || 0)} />
-                    {amountPaid > sessionPrice + 0.001 && (
-                      <p className="text-xs text-success">
-                        {t("prepayment.willBeStored", { symbol: cs, amount: (amountPaid - sessionPrice).toFixed(2) })}
-                      </p>
-                    )}
-                    {amountPaid > 0 && amountPaid < sessionPrice - 0.001 && (
-                      <p className="text-xs text-warning">
-                        {t("partial.willCreateDebt", { symbol: cs, paid: amountPaid.toFixed(2), debt: (sessionPrice - amountPaid).toFixed(2) })}
-                      </p>
-                    )}
-                  </div>
-
-                  {amountPaid > sessionPrice + 0.001 && (
-                    <div className="rounded-lg border border-primary/30 bg-primary/5 p-3 space-y-1.5">
-                      <p className="text-sm font-semibold text-foreground">{t("payNowBreakdown.title")}</p>
-                      <div className="flex justify-between text-sm">
-                        <span className="text-muted-foreground">{t("payNowBreakdown.sessionPayment")}</span>
-                        <span className="font-medium text-foreground">{cs}{sessionPrice.toFixed(2)}</span>
-                      </div>
-                      <div className="flex justify-between text-sm">
-                        <span className="text-muted-foreground">{t("payNowBreakdown.prepayment")}</span>
-                        <span className="font-medium text-primary">+{cs}{(amountPaid - sessionPrice).toFixed(2)}</span>
-                      </div>
-                      <div className="flex justify-between text-sm border-t border-primary/20 pt-1.5">
-                        <span className="font-semibold text-foreground">{t("payNowBreakdown.total")}</span>
-                        <span className="font-semibold text-foreground">{cs}{amountPaid.toFixed(2)}</span>
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="space-y-2">
-                    <Label>{t("common.paymentDate")}</Label>
-                    <DatePicker date={paymentDate} onDateChange={setPaymentDate} />
-                  </div>
-                </>
-              )}
-
-              <div className={cn("rounded-lg p-4 flex items-center gap-3 border",
-                paymentStatus === "waiting_for_payment" ? "bg-warning/10 border-warning/20"
-                  : paymentStatus === "paid_from_prepayment" ? "bg-primary/10 border-primary/20"
-                  : "bg-success/10 border-success/20"
-              )}>
-                <DollarSign className={cn("h-5 w-5",
-                  paymentStatus === "waiting_for_payment" ? "text-warning"
-                    : paymentStatus === "paid_from_prepayment" ? "text-primary"
-                    : "text-success")} />
-                <div>
-                  <p className="text-sm font-semibold text-foreground">
-                    {paymentStatus === "already_paid"
-                      ? t("prepayment.willMarkAlreadyPaid").replace(/\{\s*symbol\s*\}/g, cs).replace(/\{\s*amount\s*\}/g, alreadyAllocated.toFixed(2))
-                      : paymentStatus === "waiting_for_payment"
-                      ? t("calendar.willBeExpected").replace(/\{\s*symbol\s*\}/g, cs).replace(/\{\s*amount\s*\}/g, sessionPrice.toFixed(2))
-                      : paymentStatus === "paid_from_prepayment"
-                      ? t("prepayment.willDeduct").replace(/\{\s*symbol\s*\}/g, cs).replace(/\{\s*amount\s*\}/g, sessionPrice.toFixed(2)).replace(/\{\s*remaining\s*\}/g, prepaymentRemainingAfter.toFixed(2))
-                      : t("calendar.willBeIncome").replace(/\{\s*symbol\s*\}/g, cs).replace(/\{\s*amount\s*\}/g, amountPaid.toFixed(2))}
-
-                  </p>
-
-                </div>
-              </div>
-
-              {paymentStatus === "paid_from_prepayment" && (
-                <p className="text-xs text-muted-foreground">{pmCopy(lang).prepaidSource}</p>
-              )}
-
-              <div className="flex gap-2">
-                <Button onClick={handleComplete} className="flex-1" disabled={completeAppointment.isPending || completeFromPrepayment.isPending}>
-                  {(completeAppointment.isPending || completeFromPrepayment.isPending)
-                    ? t("calendar.saving")
-                    : paymentStatus === "paid_from_prepayment"
-                      ? t("prepayment.completeAndDeduct")
-                      : t("calendar.confirmComplete")}
-                </Button>
-                <Button variant="outline" onClick={() => setMode("view")}><X className="h-4 w-4" /></Button>
-              </div>
-            </div>
-          )}
 
           {/* GROUP SESSION COMPLETE MODE */}
           {mode === "complete" && isGroupSession && (
@@ -1899,38 +1521,44 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
         </DialogContent>
       </Dialog>
 
-      {/* Edit choice (session vs payment) */}
-      <Dialog open={editChoiceOpen} onOpenChange={setEditChoiceOpen}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle>{t("editChoice.title")}</DialogTitle>
-          </DialogHeader>
-          <p className="text-sm text-muted-foreground">{t("editChoice.description")}</p>
-          <div className="space-y-2 pt-2">
+      {/* Reopen confirmation: reopening removes the payments recorded for this meeting */}
+      <Dialog open={reopenOpen} onOpenChange={setReopenOpen}>
+        <DialogContent className="w-[calc(100vw-2rem)] max-w-sm rounded-xl">
+          <DialogHeader><DialogTitle>{MC.reopenTitle}</DialogTitle></DialogHeader>
+          <p className="text-sm text-muted-foreground">{MC.reopenDesc}</p>
+          <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+            <Button variant="outline" onClick={() => setReopenOpen(false)} disabled={reopenAppointment.isPending}>{t("common.cancel")}</Button>
             <Button
-              variant="outline"
-              className="w-full justify-start"
-              onClick={() => { setEditChoiceOpen(false); openEdit(); }}
+              data-testid="confirm-reopen"
+              disabled={reopenAppointment.isPending}
+              onClick={async () => {
+                try {
+                  await reopenAppointment.mutateAsync({ id: apt.id });
+                  toast({ title: MC.reopened });
+                  setReopenOpen(false);
+                } catch (e: any) {
+                  toast({ title: t("common.error"), description: describeError(e.message), variant: "destructive" });
+                }
+              }}
             >
-              <Pencil className="h-4 w-4 mr-2" /> {t("editChoice.session")}
-            </Button>
-            <Button
-              variant="outline"
-              className="w-full justify-start"
-              onClick={() => { setEditChoiceOpen(false); setPaymentEditOpen(true); }}
-            >
-              <DollarSign className="h-4 w-4 mr-2" /> {t("editChoice.payment")}
-            </Button>
-            <Button
-              variant="ghost"
-              className="w-full justify-start"
-              onClick={() => setEditChoiceOpen(false)}
-            >
-              <X className="h-4 w-4 mr-2" /> {t("common.cancel")}
+              {MC.reopen}
             </Button>
           </div>
         </DialogContent>
       </Dialog>
+
+      {/* Register payment: the same dialog the Payments page uses, with this meeting preselected */}
+      {apt.client_id && !isGroupSession && (
+        <IncomeConfirmationDialog
+          open={registerOpen}
+          onOpenChange={setRegisterOpen}
+          clientId={apt.client_id}
+          clientName={apt.clients?.name}
+          use12h={use12h}
+          prefill={{ amount: pay.outstanding, date: new Date().toISOString().split("T")[0], payment_method: defaultMethodCode }}
+          preselectAppointmentId={apt.id}
+        />
+      )}
 
       {/* Payment correction modal */}
       <FlexiblePriceCompleteDialog

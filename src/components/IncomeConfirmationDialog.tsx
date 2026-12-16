@@ -23,6 +23,7 @@ import { matchesFilter, type FilterKey as BucketFilterKey } from "@/lib/incomeAp
 import { INCOME_FLOW_COPY, normIncomeLang } from "@/lib/incomeFlowCopy";
 import { Search } from "lucide-react";
 import { describeError } from "@/lib/errorMessages";
+import { PaymentMethodPicker } from "@/components/payments/PaymentMethodPicker";
 
 interface Props {
   open: boolean;
@@ -34,12 +35,14 @@ interface Props {
   prefill?: { amount?: number; date?: string; payment_method?: string; comment?: string } | null;
   /** Step 1 of the add-income wizard — shown as a "Back"/"Edit" action. */
   onBack?: () => void;
+  /** Meeting the dialog was opened from: ticked once if it still owes money. */
+  preselectAppointmentId?: string;
 }
 
 type FilterKey = BucketFilterKey;
 type SortKey = "oldest" | "newest" | "lowest" | "highest";
 
-export function IncomeConfirmationDialog({ open, onOpenChange, clientId, clientName, use12h = false, existingIncome, prefill, onBack }: Props) {
+export function IncomeConfirmationDialog({ open, onOpenChange, clientId, clientName, use12h = false, existingIncome, prefill, onBack, preselectAppointmentId }: Props) {
   const { t, lang } = useLanguage();
   const IL = INCOME_FLOW_COPY[normIncomeLang(lang)];
   const dateLocale = useDateLocale();
@@ -67,8 +70,10 @@ export function IncomeConfirmationDialog({ open, onOpenChange, clientId, clientN
   // For those we must not treat payment_status=paid_* as "already covered", otherwise
   // the remaining cap collapses to 0 and the user can't change the allocation.
   const [thisIncomeApts, setThisIncomeApts] = useState<Set<string>>(new Set());
+  const [allocsLoaded, setAllocsLoaded] = useState(false);
   useEffect(() => {
     if (!open || !clientId) return;
+    setAllocsLoaded(false);
     (async () => {
       const aptIds = (appointments as any[]).map((a) => a.id);
       if (aptIds.length === 0) { setExistingAllocByApt({}); setThisIncomeApts(new Set()); return; }
@@ -87,6 +92,7 @@ export function IncomeConfirmationDialog({ open, onOpenChange, clientId, clientN
       }
       setExistingAllocByApt(map);
       setThisIncomeApts(own);
+      setAllocsLoaded(true);
     })();
   }, [open, clientId, appointments.length, existingIncome?.id]);
 
@@ -198,6 +204,18 @@ export function IncomeConfirmationDialog({ open, onOpenChange, clientId, clientN
       default: return [...list].sort(byDate);
     }
   }, [enrichedAppointments, query, sort, dateLocale, allocs]);
+
+  // Opened from a meeting: link the payment to that meeting once, if it is in the outstanding list.
+  const [preselected, setPreselected] = useState<string | null>(null);
+  useEffect(() => { if (!open) setPreselected(null); }, [open]);
+  useEffect(() => {
+    if (!open || isEdit || !allocsLoaded || !preselectAppointmentId || preselected === preselectAppointmentId) return;
+    const target = outstandingAppointments.find((a: any) => a.id === preselectAppointmentId);
+    if (!target || target._remaining <= 0) return;
+    setPreselected(preselectAppointmentId);
+    setAllocs((prev) => (Object.keys(prev).length > 0 ? prev
+      : { [target.id]: String(Math.min(target._remaining, Number(prefill?.amount) || target._remaining)) }));
+  }, [open, isEdit, allocsLoaded, preselectAppointmentId, preselected, outstandingAppointments, prefill?.amount]);
 
   const allocSum = useMemo(() => Object.values(allocs).reduce((s, v) => s + (Number(v) || 0), 0), [allocs]);
   const numAmount = Number(amount) || 0;
@@ -332,6 +350,9 @@ export function IncomeConfirmationDialog({ open, onOpenChange, clientId, clientN
                 <div className="space-y-1.5">
                   <Label>{IL.paymentDate} *</Label>
                   <DatePicker date={date} onDateChange={setDate} />
+                </div>
+                <div className="sm:col-span-2">
+                  <PaymentMethodPicker value={method} onChange={setMethod} />
                 </div>
               </div>
             )}

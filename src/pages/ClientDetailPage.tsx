@@ -1210,7 +1210,7 @@ export default function ClientDetailPage() {
       )}
 
       <SessionDetailSheet
-        appointment={sessionApt}
+        appointment={sessionApt ? (appointments as any[]).find((a) => a.id === sessionApt.id) ?? sessionApt : null}
         open={sessionSheetOpen}
         onOpenChange={(o) => { setSessionSheetOpen(o); if (!o) setSessionApt(null); }}
         use12h={use12h}
