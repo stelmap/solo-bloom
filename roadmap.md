@@ -315,5 +315,12 @@ Implementation delegated to the separate “Real interactive product experience�
 - [ ] Not verified: real saves (intercepted in tests), short message from a real payment/completion/new client in the running app, Safari/iPhone, dark theme.
 
 ## Public page analytics test findings (16 Dec 2026)
-- [ ] Owner card "Visitors" adds profile and booking-page visitors, so one person can be counted two or three times (test showed 5 for 3 browsers). Waits on owner go-ahead to fix.
+- [x] Owner card "Visitors" counted one person two or three times (5 for 3 browsers): fixed in the app in CRIT-FIX-01; exact figure needs the database step below.
 - [ ] Origin label can be lost if the tab closes the instant the booking confirmation appears.
+
+## CRIT-FIX-01 (preview only, 16 Dec 2026) — report in docs/CRIT-FIX-01.md
+- [x] Booking page: chosen-time line names the practice zone instead of "UTC"; no hour conversion.
+- [x] Visitor count no longer adds page groups; shows a lower bound marked "≥" until the totals function exists.
+- [ ] Waits on owner approval: docs/analytics/CRIT-FIX-01-visitor-totals.sql (one read-only function; not applied).
+- [ ] Waits on owner answer: group meeting price is per participant or for the whole meeting? No code or record changed until answered.
+- [ ] Manual: real booking from a phone in another time zone on the published site; Safari/iPhone.

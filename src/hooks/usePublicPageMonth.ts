@@ -2,10 +2,10 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { fetchAllPages } from "@/lib/fetchAllPages";
-import { bookingFigures, type BookingRequestLite } from "@/lib/publicPageStats";
+import { bookingFigures, isMissingFunction, publicVisits, type BookingRequestLite, type PublicVisits, type VisitStatRow, type VisitTotals } from "@/lib/publicPageStats";
 import { PUBLIC_PAGE_TRACKING_READY } from "@/lib/publicPageTracking";
 
-export interface PublicVisits { visitors: number; views: number; clicks: number; firstDay: string | null }
+export type { PublicVisits };
 
 /**
  * The owner's public page for one month ("YYYY-MM", UTC month): publication state, requests made
@@ -39,9 +39,11 @@ export function usePublicPageMonth(month: string) {
         const last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
         const { data, error } = await (supabase as any).rpc("get_my_public_page_stats", { p_from: `${month}-01`, p_to: last });
         if (error) throw error;
-        const rows = (data ?? []) as Array<{ event_type: string; visitors: number; views: number; first_day: string | null }>;
-        const of = (e: string, k: "visitors" | "views") => rows.filter((r) => r.event_type === e).reduce((s, r) => s + Number(r[k]), 0);
-        visits = { visitors: of("profile_view", "visitors") + of("booking_page_view", "visitors"), views: of("profile_view", "views") + of("booking_page_view", "views"), clicks: of("booking_click", "visitors"), firstDay: rows[0]?.first_day ?? null };
+        // Exact unique visitors come from one totals row; until that function is installed only a lower bound is known.
+        const exact = await (supabase as any).rpc("get_my_public_page_totals", { p_from: `${month}-01`, p_to: last });
+        if (exact.error && !isMissingFunction(exact.error)) throw exact.error;
+        const totals = exact.error ? null : (((Array.isArray(exact.data) ? exact.data[0] : exact.data) ?? null) as VisitTotals | null);
+        visits = publicVisits((data ?? []) as VisitStatRow[], totals);
       }
       return {
         published: !!page?.is_published, slug: (page?.slug as string | null) ?? null, visits,

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { bookingSlotSummary, bookingSlotTime } from "@/lib/bookingSlotLabel";
 import { originFromParam, recordBookingOrigin, recordPublicPageEvent } from "@/lib/publicPageTracking";
 import { useParams, useSearchParams } from "react-router-dom";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -775,7 +776,7 @@ export default function PublicBookingPage() {
                                 sel ? "border-primary bg-primary/10 text-primary" : "border-border bg-background text-foreground hover:border-primary/50"
                               }`}
                             >
-                              {new Date(s).toLocaleTimeString(intlLocale, { hour: "2-digit", minute: "2-digit", timeZone: tz })}
+                              {bookingSlotTime(s, intlLocale)}
                             </button>
                           );
                         })}
@@ -817,15 +818,7 @@ export default function PublicBookingPage() {
                   {L.yourSession}
                 </div>
                 <div className="font-semibold text-base">
-                  {new Date(selectedSlot).toLocaleString(intlLocale, {
-                    weekday: "long",
-                    month: "long",
-                    day: "numeric",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                    timeZone: tz,
-                    timeZoneName: "short",
-                  })}
+                  <span data-testid="booking-summary-time">{bookingSlotSummary(selectedSlot, intlLocale, tzLabel)}</span>
                 </div>
                 <div className="text-xs text-muted-foreground mt-1">
                   {L.minutes(info.session_duration_minutes)}

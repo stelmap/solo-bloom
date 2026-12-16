@@ -19,3 +19,28 @@ export function bookingFigures(requests: BookingRequestLite[], clientCreatedAt: 
     confirmedMeetings: confirmed.length, confirmedClients: first.size, newClients: fresh, existingClients: first.size - fresh,
   };
 }
+
+/* ── Measured visits (CRIT-FIX-01 / BUG-06) ──────────────────────── */
+export interface VisitStatRow { origin?: string; event_type: string; visitors: number; views: number; first_day: string | null }
+/** One row from get_my_public_page_totals: each practice-scoped anonymous browser key counted once. */
+export interface VisitTotals { visitors: number; views: number; click_visitors: number; first_day: string | null }
+export interface PublicVisits { visitors: number; /** false = only a lower bound is known */ visitorsExact: boolean; views: number; clicks: number; firstDay: string | null }
+const PAGE_VIEWS = new Set(["profile_view", "booking_page_view"]);
+/**
+ * The per-page rows list the same browser once per page and origin, so they are never added up
+ * into "visitors". With the totals row the figure is exact; without it (function not installed
+ * yet) the largest single group is shown as a lower bound. Page views and clicks are unchanged.
+ */
+export function publicVisits(rows: VisitStatRow[], totals: VisitTotals | null): PublicVisits {
+  const n = (v: unknown) => Number(v) || 0;
+  const pages = rows.filter((r) => PAGE_VIEWS.has(r.event_type));
+  const views = pages.reduce((s, r) => s + n(r.views), 0);
+  const clickRows = rows.filter((r) => r.event_type === "booking_click");
+  const firstDay = totals?.first_day ?? rows[0]?.first_day ?? null;
+  if (totals) return { visitors: n(totals.visitors), visitorsExact: true, views, clicks: n(totals.click_visitors), firstDay };
+  return { visitors: pages.reduce((m, r) => Math.max(m, n(r.visitors)), 0), visitorsExact: pages.length <= 1, views, clicks: clickRows.reduce((s, r) => s + n(r.visitors), 0), firstDay };
+}
+/** The data API answers PGRST202 (HTTP 404) when a database function is not installed. */
+export function isMissingFunction(error: { code?: string | null; message?: string | null } | null | undefined): boolean {
+  return !!error && (error.code === "PGRST202" || /could not find the function/i.test(error.message ?? ""));
+}

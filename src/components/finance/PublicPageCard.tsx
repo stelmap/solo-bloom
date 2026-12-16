@@ -29,7 +29,7 @@ export function PublicPageCard({ month, monthLabel, t }: { month: string; monthL
           {d.published && d.slug && <a href={`/therapist/${d.slug}`} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">{t("openPage")}<ExternalLink className="h-3.5 w-3.5" /></a>}
           {d.visits === null ? <p className="mt-3 rounded-lg bg-muted/50 p-2.5 text-xs leading-relaxed text-muted-foreground" data-testid="pub-not-measured">{t("pubNoTracking")}</p> : (
             <dl className="mt-3 text-sm" data-testid="pub-visits">
-              <Row label={t("pvVisitors")} value={d.visits.visitors} />
+              <Row testId="pv-visitors" label={t("pvVisitors")} value={d.visits.visitorsExact ? d.visits.visitors : `≥ ${d.visits.visitors}`} />
               <Row label={t("pvViews")} value={d.visits.views} />
               <Row label={t("pvClicks")} value={d.visits.clicks} />
               {d.visits.firstDay && <p className="pt-1 text-xs text-muted-foreground">{t("pvSince", d.visits.firstDay.split("-").reverse().join("."))}</p>}
