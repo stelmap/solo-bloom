@@ -52,5 +52,4 @@
 
 - Invoice↔payment splits use invoice_payment_coverage; invoices.income_id stays 1:1, so issued invoices stay unaltered.
 - Recurring unavailable time: days_off rows share series_id; scoped changes only via the series RPCs, so deleted occurrences never regenerate.
-- Google Calendar: Solo .Bizz is source of truth; exported events come only from _shared/googleCalendarEvent.ts (generic title, deterministic id), so client data never leaves and retries cannot duplicate.
-- Imported Google busy time lives only in google_calendar_external_blocks, never appointments/days_off, keeping KPIs clean; public booking checks it under the per-practice booking lock.
+- Google Calendar: exported events come only from _shared/googleCalendarEvent.ts (generic title, deterministic id); imported busy time lives only in google_calendar_external_blocks, so client data never leaves and KPIs stay clean.
