@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { notifyOrganizerOfApplication } from "@/lib/groupApplications";
 import { useParams, useSearchParams } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
 import { supabase } from "@/integrations/supabase/client";
@@ -77,6 +78,8 @@ export default function PublicGroupSignupPage({ previewInfo, onReturn }: { previ
       setError(st.failed); return;
     }
     const res = (data as any)?.status ?? "pending";
+    // The application is saved at this point; telling the organizer must never affect what the applicant sees.
+    void notifyOrganizerOfApplication((data as any)?.id, form.email, (body) => supabase.functions.invoke("send-group-application-notification", { body }));
     window.__lovableEvents?.track?.("project.group_application_submitted", { status: res });
     if (res === "waitlisted") window.__lovableEvents?.track?.("project.group_application_waitlisted", { source: "auto_full" });
     setResult(res);

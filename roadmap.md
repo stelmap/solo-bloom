@@ -223,3 +223,10 @@ Implementation delegated to the separate â€œReal interactive product experienceâ
 - [ ] Open items needing owner decision: Google OAuth verification for the sensitive calendar scope; atomic busy-time replace under the booking lock (new database function, needs approval); email notification of conflicts.
 - [x] 2026-12-16 UAT fix: busy time loads on every Calendar visit and right after Save (import first), month view, beside meetings; see acceptance report.
 - [ ] Owner approval before publishing. GCAL-02 (Google Meet) not started.
+
+## MP-11/12/13/16/17 Group application alerts (pre-marketplace)
+- [x] 2026-12-16: organizer email code + template (6 languages), notify step on the public form, Dashboard "Group applications" row; tests with stand-in email (9 Deno, 9 Vitest) and a stubbed browser check.
+- [ ] Waits on owner approval: deploy `send-group-application-notification` to the shared backend (not deployed; preview and live send no organizer email until then), then one real application on a test group.
+- [ ] Waits on owner decision: in-app notification centre (none exists; needs a new table = migration).
+- [ ] Optional, needs approval (migration): database trigger on group_registrations so the email does not depend on the applicant's browser.
+- [ ] Not ours, found failing before this work: 4 tests in authEmailI18n and pricingCopyAlignment.

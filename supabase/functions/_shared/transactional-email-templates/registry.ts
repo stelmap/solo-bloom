@@ -24,6 +24,7 @@ import { template as licenseRequestNotification } from './license-request-notifi
 import { template as groupMessage } from './group-message.tsx'
 import { template as bookingRequestReceived } from './booking-request-received.tsx'
 import { template as bookingDeclined } from './booking-declined.tsx'
+import { template as groupApplicationNotification } from './group-application-notification.tsx'
 
 export const TEMPLATES: Record<string, TemplateEntry> = {
   'session-reminder': sessionReminder,
@@ -41,4 +42,5 @@ export const TEMPLATES: Record<string, TemplateEntry> = {
   'group-message': groupMessage,
   'booking-request-received': bookingRequestReceived,
   'booking-declined': bookingDeclined,
+  'group-application-notification': groupApplicationNotification,
 }

@@ -496,6 +496,21 @@ export function useGroupRegistrations(groupId: string | undefined) {
   });
 }
 
+/** Every application of this practice still awaiting a decision (owner-only rows). Shares the
+ *  "group-registrations" key family so confirm, reject, waitlist and transfer refresh it. */
+export function usePendingGroupApplications() {
+  const { user } = useAuth();
+  return useQuery({
+    queryKey: ["group-registrations", "pending-all", user?.id],
+    queryFn: () => fetchAllPages<any>((from, to) => supabase.from("group_registrations" as any)
+      .select("id, group_id, person_name, status, submitted_at, groups(name, lifecycle_status)")
+      .eq("status", "pending").order("submitted_at", { ascending: false }).order("id").range(from, to)),
+    enabled: !!user,
+    refetchOnMount: "always",
+    refetchInterval: 60_000,
+  });
+}
+
 export function useDecideRegistration() {
   const qc = useQueryClient();
   const assertCanWrite = useDemoWriteGuard();

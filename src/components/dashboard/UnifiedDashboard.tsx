@@ -11,6 +11,8 @@ import { dashboardText, fill } from "@/i18n/dashboardText";
 import { useCurrency } from "@/hooks/useCurrency";
 import { useAppointments, useAllIncome, useProfile, useClients, useServices, useExpectedPayments } from "@/hooks/useData";
 import { useBookingRequests } from "@/hooks/useBookingInbox";
+import { usePendingGroupApplications } from "@/hooks/useGroups";
+import { pendingApplicationRows } from "@/lib/groupApplications";
 import { usePrepaidSummaries } from "@/hooks/usePrepaidSessions";
 import { unpaidPaymentRows } from "@/lib/unpaidPaymentRows";
 import { useBookingLink } from "@/hooks/usePracticeProfile";
@@ -53,6 +55,7 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
   const { data: services = [] } = useServices();
   const { data: bookingLink } = useBookingLink();
   const requestsQ = useBookingRequests(null);
+  const groupAppsQ = usePendingGroupApplications();
   const expectedQ = useExpectedPayments();
   const { summaries: prepaid } = usePrepaidSummaries();
 
@@ -150,6 +153,9 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
     .filter((r) => r.status === "pending" || r.status === "needs_linking")
     .sort((a, b) => String(a.requested_slot_at).localeCompare(String(b.requested_slot_at))), [requestsQ.data]);
 
+  const groupApps = useMemo(() => pendingApplicationRows((groupAppsQ.data ?? []) as any[]), [groupAppsQ.data]);
+  const groupAppsAll = new Set(groupApps.map((r) => r.groupId)).size === 1 ? `/groups/${groupApps[0].groupId}?tab=applications` : "/groups";
+
   // Same participant-level ledger as Payments → Unpaid; future meetings are not overdue.
   const unpaid = useMemo(() => unpaidPaymentRows((expectedQ.data ?? []) as any[]).map(({ debt, remaining }: any) => ({
     id: debt.id,
@@ -198,6 +204,14 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
       })),
     },
     {
+      key: "groupApps", icon: Users, tone: "text-destructive bg-destructive/10", title: D.groupApps, count: groupApps.length, sub: D.groupAppsSub,
+      viewAll: groupAppsAll,
+      rows: groupApps.map<Row>((r) => ({
+        id: r.id, title: r.person, meta: [r.groupName, shortDate(r.submittedAt)].filter(Boolean).join(" · "),
+        onClick: () => onOpenWidget("group_applications", `/groups/${r.groupId}?tab=applications`),
+      })),
+    },
+    {
       key: "unpaid", icon: Wallet, tone: "text-warning bg-warning/15", title: D.unpaid, count: unpaid.length,
       sub: fill(D.unpaidSub, { n: unpaid.length, amount: money(unpaidTotal) }), viewAll: "/payments?tab=pending&range=all",
       rows: unpaid.map<Row>((r) => ({ id: r.id, title: r.name, meta: shortDate(r.scheduled_at), amount: money(r.remaining), onClick: () => onOpenWidget("unpaid_sessions", "/payments?tab=pending&range=all") })),
@@ -214,8 +228,8 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
     },
   ].filter((c) => c.count > 0);
   const [openKey, setOpenKey] = useState<string | null>(null);
-  const attentionPending = appts.isPending || clientsQ.isPending || requestsQ.isPending || expectedQ.isPending;
-  const attentionError = appts.error || clientsQ.error || requestsQ.error || expectedQ.error;
+  const attentionPending = appts.isPending || clientsQ.isPending || requestsQ.isPending || groupAppsQ.isPending || expectedQ.isPending;
+  const attentionError = appts.error || clientsQ.error || requestsQ.error || groupAppsQ.error || expectedQ.error;
 
   const kpis = [
     { icon: CalendarDays, value: String(derived.conducted), label: D.meetings, sub: derived.totalSessions > 0 ? fill(D.ofPlanned, { n: derived.totalSessions }) : undefined },

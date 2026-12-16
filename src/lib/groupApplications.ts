@@ -24,3 +24,36 @@ export function allowedDecisions(status: string): Array<"confirm" | "waitlist" |
   if (status === "waitlisted") return ["confirm", "reject"];
   return [];
 }
+
+/**
+ * Asks the server to email the organizer about a saved application. Runs only
+ * when the save returned an ID (a repeated submission returns none), retries
+ * transient failures, and never throws: the server dedupes by application ID.
+ */
+export async function notifyOrganizerOfApplication(
+  registrationId: unknown, email: string,
+  invoke: (body: { registrationId: string; email: string }) => Promise<{ data?: any; error?: any }>,
+  attempts = 3, wait: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+): Promise<"sent" | "skipped" | "failed"> {
+  if (typeof registrationId !== "string" || !registrationId) return "skipped";
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const { error } = await invoke({ registrationId, email });
+      if (!error) return "sent";
+      const status = Number(error?.context?.status ?? 0);
+      if (status >= 400 && status < 500) return "failed"; // refused: retrying cannot help
+    } catch { /* network error: retry */ }
+    if (i < attempts - 1) await wait(1500 * (i + 1));
+  }
+  return "failed";
+}
+
+export type PendingApplicationRow = { id: string; groupId: string; person: string; groupName: string; submittedAt: string };
+/** Dashboard "Needs attention": applications still awaiting a decision, in groups that are not deleted, newest first. */
+export function pendingApplicationRows(regs: any[]): PendingApplicationRow[] {
+  const seen = new Set<string>();
+  return (regs ?? [])
+    .filter((r) => r?.status === "pending" && r.groups && r.groups.lifecycle_status !== "deleted" && !seen.has(r.id) && !!seen.add(r.id))
+    .map((r) => ({ id: r.id, groupId: r.group_id, person: r.person_name ?? "", groupName: r.groups.name ?? "", submittedAt: r.submitted_at }))
+    .sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt)));
+}
