@@ -47,6 +47,7 @@ function lazyWithReload<T extends ComponentType<any>>(
 import Index from "./pages/Index";
 import { PUBLIC_LANGUAGES } from '@/lib/publicLanguage';
 import NotFound from "./pages/NotFound";
+const FinUxMockups = lazyWithReload(() => import("./mockups/finux/FinUxMockups"));
 
 // Lazy loaded (behind auth or rarely visited)
 const RedirectKeepQuery = ({ to }: { to: string }) => { const l = useLocation(); return <Navigate to={to + l.search + l.hash} replace />; };
@@ -227,6 +228,9 @@ const App = () => {
                 <Route path="/admin/license-requests" element={<ProtectedRoute><AdminLicenseRequestsPage /></ProtectedRoute>} />
                 <Route path="/admin/paddle-events" element={<ProtectedRoute><AdminPaddleEventsPage /></ProtectedRoute>} />
                 <Route path="/admin/referral-payouts" element={<ProtectedRoute><AdminReferralPayoutsPage /></ProtectedRoute>} />
+                {/* FIN-UX-01 mockups: fictional data, preview hosts only */}
+                <Route path="/mockups/fin-ux-01" element={<FinUxMockups />} />
+                <Route path="/mockups/fin-ux-01/:screen" element={<FinUxMockups />} />
                 <Route path="*" element={<NotFound />} />
               </Routes>
             </Suspense>

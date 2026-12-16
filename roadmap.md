@@ -272,3 +272,8 @@ Implementation delegated to the separate “Real interactive product experience�
 - [x] Outcome-specific Complete labels; card closes after successful completion/payment; shared Add payment window with fixed client and meeting, receipt applied to the opened meeting first (screenshots in Files: cal-ux-03-*.png).
 - [ ] Blocked on owner approval of docs/calendar/CAL-UX-03-proposed-migrations.sql: part 1 per-meeting calendar colour (no colour is stored anywhere today), part 2 cancellation fee through the standard window, part 3 all-or-nothing duplicate-proof receipt saving (not production-ready without it).
 
+## FIN-UX-01 — finance overview, client source, public page (mockups delivered 2026-12-16)
+- Done: audit, specification `docs/finance/FIN-UX-01-spec.md`, preview-only mockups at `/mockups/fin-ux-01/*` with fictional data, tests.
+- Waiting on owner: decisions D1–D10 in the specification and approval of the mockups; nothing is wired to the live finance pages, client forms or tracking yet.
+- After approval: remove the mockup route once the real screens replace it.
+
