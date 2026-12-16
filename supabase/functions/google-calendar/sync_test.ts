@@ -166,12 +166,12 @@ const inDays = (d: number, hhmm = "10:00") => `${new Date(Date.now() + d * 86_40
 function meeting(db: FakeDb, over: Record<string, unknown> = {}) {
   const row = {
     id: crypto.randomUUID(), user_id: USER, scheduled_at: inDays(3), duration_minutes: 50, status: "scheduled", group_session_id: null, is_demo: false,
-    client_id: "client-secret-id", notes: "Anna K. — anxiety", price: 80, ...over,
+    client_id: "client-secret-id", notes: "Anna K. — anxiety", price: 81.37, ...over,
   };
   db.rows("appointments").push(row);
   return row;
 }
-const enqueue = (db: FakeDb, type: string, id: string) => db.from("google_calendar_sync_queue").upsert({ user_id: USER, source_type: type, source_id: id }, { onConflict: "user_id,source_type,source_id", ignoreDuplicates: true });
+const enqueue = (db: FakeDb, type: string, id: string) => new Promise<void>((done) => { db.from("google_calendar_sync_queue").upsert({ user_id: USER, source_type: type, source_id: id }, { onConflict: "user_id,source_type,source_id", ignoreDuplicates: true }).then(() => done(), () => done()); });
 const t = (name: string, fn: () => Promise<void>) => Deno.test({ name, fn, sanitizeOps: false, sanitizeResources: false });
 
 t("one meeting produces exactly one private, generic Google event", async () => {
@@ -186,7 +186,7 @@ t("one meeting produces exactly one private, generic Google event", async () => 
   assertEquals(e.summary, "Meeting — Solo .Bizz");
   assertEquals(e.visibility, "private"); assertEquals(e.transparency, "opaque");
   const sent = JSON.stringify(e);
-  for (const secret of ["Anna", "anxiety", "client-secret-id", "80"]) assert(!sent.includes(secret), `leaked ${secret}`);
+  for (const secret of ["Anna", "anxiety", "client-secret-id", "81.37", "price", "notes"]) assert(!sent.includes(secret), `leaked ${secret}`);
   assertEquals(db.rows("google_calendar_event_links").length, 1);
 });
 

@@ -93,7 +93,7 @@ export async function loadContext(db: Db, userId: string): Promise<SyncContext |
     const res = await gcal(key, `/calendars/${enc(conn.destination_calendar_id)}?fields=timeZone`);
     if (res.ok) timezone = (await res.json()).timeZone ?? null; else await res.body?.cancel();
   }
-  const language = (LANGS.includes(profile?.language) ? profile.language : "en") as GoogleEventLanguage;
+  const language = (profile && LANGS.includes(profile.language) ? profile.language : "en") as GoogleEventLanguage;
   return { db, userId, key, conn, language, timezone: timezone || "UTC" };
 }
 
