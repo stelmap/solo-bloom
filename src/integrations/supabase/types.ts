@@ -564,6 +564,34 @@ export type Database = {
           },
         ]
       }
+      app_user_connections: {
+        Row: {
+          connection_key_ciphertext: string
+          connector_id: string
+          created_at: string
+          id: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          connection_key_ciphertext: string
+          connector_id: string
+          created_at?: string
+          id?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          connection_key_ciphertext?: string
+          connector_id?: string
+          created_at?: string
+          id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       appointments: {
         Row: {
           cancellation_reason: string | null
@@ -1936,6 +1964,206 @@ export type Database = {
           reason?: string | null
           requested_at?: string
           scheduled_for?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      google_calendar_connections: {
+        Row: {
+          availability_calendar_ids: string[]
+          created_at: string
+          destination_calendar_id: string | null
+          destination_calendar_name: string | null
+          google_account_email: string | null
+          is_enabled: boolean
+          last_error: string | null
+          last_sync_at: string | null
+          reconnect_required: boolean
+          status: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          availability_calendar_ids?: string[]
+          created_at?: string
+          destination_calendar_id?: string | null
+          destination_calendar_name?: string | null
+          google_account_email?: string | null
+          is_enabled?: boolean
+          last_error?: string | null
+          last_sync_at?: string | null
+          reconnect_required?: boolean
+          status?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          availability_calendar_ids?: string[]
+          created_at?: string
+          destination_calendar_id?: string | null
+          destination_calendar_name?: string | null
+          google_account_email?: string | null
+          is_enabled?: boolean
+          last_error?: string | null
+          last_sync_at?: string | null
+          reconnect_required?: boolean
+          status?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      google_calendar_event_links: {
+        Row: {
+          created_at: string
+          google_calendar_id: string
+          google_etag: string | null
+          google_event_id: string
+          id: string
+          last_synced_at: string
+          payload_hash: string | null
+          source_id: string
+          source_type: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          google_calendar_id: string
+          google_etag?: string | null
+          google_event_id: string
+          id?: string
+          last_synced_at?: string
+          payload_hash?: string | null
+          source_id: string
+          source_type: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          google_calendar_id?: string
+          google_etag?: string | null
+          google_event_id?: string
+          id?: string
+          last_synced_at?: string
+          payload_hash?: string | null
+          source_id?: string
+          source_type?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      google_calendar_external_blocks: {
+        Row: {
+          created_at: string
+          ends_at: string
+          google_calendar_id: string
+          google_event_id: string
+          id: string
+          is_all_day: boolean
+          starts_at: string
+          updated_at: string
+          user_id: string
+          wall_end: string
+          wall_start: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          ends_at: string
+          google_calendar_id: string
+          google_event_id: string
+          id?: string
+          is_all_day?: boolean
+          starts_at: string
+          updated_at?: string
+          user_id: string
+          wall_end: string
+          wall_start: string
+        }
+        Update: {
+          created_at?: string
+          ends_at?: string
+          google_calendar_id?: string
+          google_event_id?: string
+          id?: string
+          is_all_day?: boolean
+          starts_at?: string
+          updated_at?: string
+          user_id?: string
+          wall_end?: string
+          wall_start?: string
+        }
+        Relationships: []
+      }
+      google_calendar_issues: {
+        Row: {
+          created_at: string
+          detail: string | null
+          id: string
+          kind: string
+          resolved_at: string | null
+          source_id: string | null
+          source_type: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          detail?: string | null
+          id?: string
+          kind: string
+          resolved_at?: string | null
+          source_id?: string | null
+          source_type?: string | null
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          detail?: string | null
+          id?: string
+          kind?: string
+          resolved_at?: string | null
+          source_id?: string | null
+          source_type?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
+      google_calendar_sync_state: {
+        Row: {
+          channel_expires_at: string | null
+          channel_id: string | null
+          channel_resource_id: string | null
+          channel_token_hash: string | null
+          google_calendar_id: string
+          last_full_sync_at: string | null
+          sync_token: string | null
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          channel_expires_at?: string | null
+          channel_id?: string | null
+          channel_resource_id?: string | null
+          channel_token_hash?: string | null
+          google_calendar_id: string
+          last_full_sync_at?: string | null
+          sync_token?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          channel_expires_at?: string | null
+          channel_id?: string | null
+          channel_resource_id?: string | null
+          channel_token_hash?: string | null
+          google_calendar_id?: string
+          last_full_sync_at?: string | null
+          sync_token?: string | null
+          updated_at?: string
           user_id?: string
         }
         Relationships: []
@@ -5536,6 +5764,10 @@ export type Database = {
           scheduled_at: string
           service_name: string
         }[]
+      }
+      google_external_busy_overlaps: {
+        Args: { p_from: string; p_to: string; p_user: string }
+        Returns: boolean
       }
       has_role: {
         Args: {

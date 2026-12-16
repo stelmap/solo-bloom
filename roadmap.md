@@ -213,3 +213,10 @@ Implementation delegated to the separate “Real interactive product experience�
 ## Dashboard reference styling — December 14, 2026
 - [x] Apply the supplied reference’s two-column proportions, light cards, typography and orange accents without changing calculations.
 - [x] Check signed-in laptop, compact desktop, phone and tablet views; retain all six language dictionaries.
+
+## GCAL-01 Google Calendar integration
+- [x] Inspection; database foundation (connection, event links, external busy blocks, sync state, issues); public booking skips external busy blocks (checked on an isolated test account); privacy-safe event builder with tests.
+- [ ] Blocked: link a Google Calendar App User Connector client (owner's Google OAuth client) to this project.
+- [ ] Connect/disconnect/reconnect functions, calendar choice, Settings > Integrations card (six languages, mobile).
+- [ ] Export sync (meetings, groups, recurring, blocked time, days off), import of busy blocks, discrepancy restore, overlap warnings, push + periodic reconciliation, Calendar display of busy blocks.
+- [ ] Acceptance run on isolated data; owner approval before publishing. GCAL-02 (Google Meet) not started.
