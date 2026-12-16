@@ -1,5 +1,13 @@
 # Roadmap
 
+## GCAL-02 video meeting links — requested 16 December 2026 (owner scope correction: required)
+- [ ] Online / in-person format, manual HTTPS link (Zoom/Teams/other), automatic Google Meet through the connected calendar, pending/error/retry, default provider + per-meeting override, join/copy/edit in the appointment card, link kept on reschedule, one link per group occurrence, separate links per recurring occurrence, confirmed bookings only, link in Google event and existing client emails. No native Zoom sign-in, no video hosting.
+- [ ] Waits on owner approval if new database columns, Google permissions or credentials are needed (see latest report).
+
+## ANA-PROD-01 Admin Analytics: real external production traffic — requested 16 December 2026
+- [ ] Plan only this turn (no code, migration, deploy, tracking setting or data writes). Plan: docs/analytics/ANA-PROD-01-plan.md.
+- [ ] Implementation waits on owner approval of the plan.
+
 ## Appointment card and meeting closure redesign — 16 December 2026 (preview only)
 - [x] One card (SessionDetailSheet) split into Meeting (client/service/time/status; edit or reschedule, reopen, cancel) and Payment (price, paid, outstanding; register payment, edit payment). Old "Paid & complete / Waiting & complete" pair and the edit-choice dialog removed.
 - [x] Primary action "Complete meeting" never records a new payment; existing prepayment rules still apply (prepaid meetings, linked advance payment, prepayment balance). Card stays open after completion; "Register payment" opens the existing payment dialog with the meeting preselected. Reopen now asks first.
