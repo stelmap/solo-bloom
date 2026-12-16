@@ -215,11 +215,10 @@ Implementation delegated to the separate “Real interactive product experience�
 - [x] Check signed-in laptop, compact desktop, phone and tablet views; retain all six language dictionaries.
 
 ## GCAL-01 Google Calendar integration
-- [x] Inspection; database foundation (connection, event links, external busy blocks, sync state, issues); public booking skips external busy blocks (checked on an isolated test account); privacy-safe event builder with tests.
-- [x] Google Calendar client linked to the project (verified 2026-12-16).
-- [ ] Blocked: the linked client has offline access off, so no per-user connection key is issued; a workspace admin must enable it in workspace App User Connectors settings.
-- [x] Review 2026-12-16: booking wrapper and base share the 'booking:<user>' transaction lock; slot listing and create both exclude external busy time; RLS on all six tables, no rows yet. Hardening to approve: revoke default anon/authenticated table privileges (keep authenticated SELECT on connections, external blocks, issues).
-- [ ] Awaiting owner approval for live database changes: privilege hardening, export change queue with triggers, open-issue de-duplication, periodic reconciliation schedule.
-- [ ] Connect/disconnect/reconnect functions, calendar choice, Settings > Integrations card (six languages, mobile).
-- [ ] Export sync (meetings, groups, recurring, blocked time, days off), import of busy blocks, discrepancy restore, overlap warnings, push + periodic reconciliation, Calendar display of busy blocks.
-- [ ] Acceptance run on isolated data; owner approval before publishing. GCAL-02 (Google Meet) not started.
+- [x] Foundation, privacy-safe event builder, booking exclusion of external busy time (migration 0044).
+- [x] 2026-12-16: client linked with offline access; approved migration 0045 (privilege hardening, change queue + triggers, open-warning de-duplication); 15-minute schedule `google-calendar-reconcile-15min`.
+- [x] Server: `google-calendar` (owner actions), `google-calendar-cron`, `google-calendar-webhook`, engine in `_shared/googleCalendarSync.ts`. UI: Settings > Integrations card (six languages), busy blocks in the Calendar hour grid.
+- [x] Isolated acceptance: 12 simulated-Google engine tests, 15 unit tests, live trigger/queue, booking exclusion and six-way concurrent booking on a temporary account, browser check of card, consent window, calendar and phone width. Details: docs/google-calendar/acceptance-2026-12-16.md.
+- [ ] Real Google round trip (consent, export, import, push, restore) — needs the owner to connect her Google account in preview; not possible from the agent.
+- [ ] Open items needing owner decision: Google OAuth verification for the sensitive calendar scope; busy blocks in month view; atomic busy-time replace under the booking lock (new database function, needs approval); email notification of conflicts.
+- [ ] Owner approval before publishing. GCAL-02 (Google Meet) not started.
