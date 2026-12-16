@@ -216,7 +216,10 @@ Implementation delegated to the separate â€œReal interactive product experienceâ
 
 ## GCAL-01 Google Calendar integration
 - [x] Inspection; database foundation (connection, event links, external busy blocks, sync state, issues); public booking skips external busy blocks (checked on an isolated test account); privacy-safe event builder with tests.
-- [ ] Blocked: link a Google Calendar App User Connector client (owner's Google OAuth client) to this project.
+- [x] Google Calendar client linked to the project (verified 2026-12-16).
+- [ ] Blocked: the linked client has offline access off, so no per-user connection key is issued; a workspace admin must enable it in workspace App User Connectors settings.
+- [x] Review 2026-12-16: booking wrapper and base share the 'booking:<user>' transaction lock; slot listing and create both exclude external busy time; RLS on all six tables, no rows yet. Hardening to approve: revoke default anon/authenticated table privileges (keep authenticated SELECT on connections, external blocks, issues).
+- [ ] Awaiting owner approval for live database changes: privilege hardening, export change queue with triggers, open-issue de-duplication, periodic reconciliation schedule.
 - [ ] Connect/disconnect/reconnect functions, calendar choice, Settings > Integrations card (six languages, mobile).
 - [ ] Export sync (meetings, groups, recurring, blocked time, days off), import of busy blocks, discrepancy restore, overlap warnings, push + periodic reconciliation, Calendar display of busy blocks.
 - [ ] Acceptance run on isolated data; owner approval before publishing. GCAL-02 (Google Meet) not started.
