@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { completionRoute, meetingPaymentSummary, sessionPaymentView, meetingCardCopy, MEETING_CARD_LANGS, cancellationRule, cancelReasonLabel, DEFAULT_CANCELLATION_NOTICE_HOURS } from "@/lib/meetingCard";
+import { completionRoute, meetingPaymentSummary, sessionPaymentView, sessionReceiptSplit, meetingCardCopy, MEETING_CARD_LANGS, cancellationRule, cancelReasonLabel, DEFAULT_CANCELLATION_NOTICE_HOURS } from "@/lib/meetingCard";
 
 const base = { isGroup: false, prepaidSessionsMode: false, prepaidSessionsLeft: 0, price: 80, alreadyAllocated: 0, creditBalance: 0 };
 
@@ -151,5 +151,24 @@ describe("Payment line of the card (CAL-UX-02B)", () => {
     expect(c.cancelFee).toBe("Плата за скасування");
     expect(c.completedAwaiting.replace("{amount}", "€80")).toBe("Сесію завершено. Очікується оплата €80");
     expect(c.creditWillCover.replace("{amount}", "€80").replace("{left}", "€120")).toBe("€80 буде списано з передоплати · залишиться €120");
+  });
+});
+
+describe("Receipt registered from a meeting goes to that meeting first (CAL-UX-03)", () => {
+  it("exact amount covers the meeting", () => {
+    expect(sessionReceiptSplit(80, 80)).toEqual({ toSession: 80, remaining: 0, excess: 0 });
+  });
+  it("partial receipt leaves the rest as the meeting's debt", () => {
+    expect(sessionReceiptSplit(30, 80)).toEqual({ toSession: 30, remaining: 50, excess: 0 });
+  });
+  it("excess is not spread over other meetings: it is left over for the prepayment", () => {
+    expect(sessionReceiptSplit(100, 80)).toEqual({ toSession: 80, remaining: 0, excess: 20 });
+    expect(sessionReceiptSplit(50, 0)).toEqual({ toSession: 0, remaining: 0, excess: 50 });
+  });
+  it("completion labels say the outcome in Ukrainian", () => {
+    const c = meetingCardCopy("uk");
+    expect(c.completeAwaiting).toBe("Завершити — очікується оплата");
+    expect(c.completePaid).toBe("Завершити оплачену сесію");
+    expect(c.completeDeduct.replace("{amount}", "€80.00")).toBe("Завершити і списати €80.00");
   });
 });

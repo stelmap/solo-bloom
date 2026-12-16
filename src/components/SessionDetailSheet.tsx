@@ -5,8 +5,8 @@ import { prepaidCopy, prepaidStatus } from "@/lib/prepaidSessions";
 import { invalidatePrepaid } from "@/components/clients/PrepaidSessionsCard";
 import { PaymentMethodPicker } from "@/components/payments/PaymentMethodPicker";
 import { pmCopy } from "@/components/payments/paymentMethodsCopy";
-import { IncomeConfirmationDialog } from "@/components/IncomeConfirmationDialog";
-import { completionRoute, meetingPaymentSummary, sessionPaymentView, isActiveMeeting, meetingCardCopy, cancellationRule, cancelReasonLabel, DEFAULT_CANCELLATION_NOTICE_HOURS, type CancelKind } from "@/lib/meetingCard";
+import { AddPaymentDialog } from "@/components/payments/AddPaymentDialog";
+import { completionRoute, meetingPaymentSummary, sessionPaymentView, meetingCardCopy, cancellationRule, cancelReasonLabel, DEFAULT_CANCELLATION_NOTICE_HOURS, type CancelKind } from "@/lib/meetingCard";
 import { practiceClock } from "@/lib/calendarClock";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -183,16 +183,8 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const [feeRecord, setFeeRecord] = useState(false);
+  const completeLock = useRef(false);
   useEffect(() => { setDetailsOpen(false); setNotesOpen(false); }, [apt?.id]);
-  // Inline result of closing the meeting: shown only once the refreshed meeting really is completed.
-  const [completedHere, setCompletedHere] = useState<string | null>(null);
-  const lastSeen = useRef<{ id?: string; status?: string }>({});
-  useEffect(() => {
-    const prev = lastSeen.current;
-    if (apt && prev.id === apt.id && isActiveMeeting(prev.status) && apt.status === "completed") setCompletedHere(apt.id);
-    if (prev.id !== apt?.id) setCompletedHere(null);
-    lastSeen.current = { id: apt?.id, status: apt?.status };
-  }, [apt?.id, apt?.status]);
   const [sendingReminder, setSendingReminder] = useState(false);
   const [notesDialogOpen, setNotesDialogOpen] = useState(false);
   const [notesDialogAppointmentId, setNotesDialogAppointmentId] = useState<string | null>(null);
@@ -348,6 +340,7 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
         variant: status === "empty" ? "destructive" : undefined,
       });
       invalidatePrepaid(prepaidQc);
+      onOpenChange(false);
     } catch (e: any) {
       const msg = String(e?.message ?? e);
       toast({ title: msg.includes("no_prepaid_sessions") ? PP.noneLeft : describeError(e), variant: "destructive" });
@@ -564,6 +557,7 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
       qc.invalidateQueries({ queryKey: ["group-session-payments", groupSessionId] });
       toast({ title: t("groups.sessionCompleted") });
       setMode("view");
+      onOpenChange(false);
     } catch (e: any) {
       toast({ title: t("common.error"), description: describeError(e.message), variant: "destructive" });
     }
@@ -599,13 +593,11 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
         paymentMethod: groupPaymentMethod,
       });
       qc.invalidateQueries({ queryKey: ["group-session-payments", groupSessionId] });
-      // Awaiting payment is reported inline on the card (completion-result), not in a second message.
-      if (state !== "waiting_for_payment") {
-        toast({
-          title: MC.completedTitle,
-          description: t("toast.sessionCompletedIncome", { symbol: cs, amount: groupBillingSummary.expectedAmount.toFixed(2) }),
-        });
-      }
+      // The card closes after a successful completion, so the outcome is said once, here.
+      toast(state === "waiting_for_payment"
+        ? { title: groupBillingSummary.expectedAmount > 0.001 ? MC.completedAwaiting.replace("{amount}", `${cs}${groupBillingSummary.expectedAmount.toFixed(2)}`) : MC.completedCovered }
+        : { title: MC.completedTitle, description: t("toast.sessionCompletedIncome", { symbol: cs, amount: groupBillingSummary.expectedAmount.toFixed(2) }) });
+      onOpenChange(false);
     } catch (e: any) {
       toast({ title: t("common.error"), description: describeError(e.message), variant: "destructive" });
     }
@@ -635,15 +627,15 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
           price: sessionPrice, paymentMethod, paymentStatus: choice,
         });
       }
-      // Awaiting payment is reported inline on the card (completion-result), not in a second message.
-      if (choice !== "waiting_for_payment") {
-        toast({
-          title: MC.completedTitle,
-          description: choice === "paid_from_prepayment"
+      // The card closes after a successful completion, so the outcome is said once, here.
+      // Any available prepayment is deducted by the existing completion rule; only the rest is expected.
+      const expected = Math.max(sessionPrice - Math.min(Math.max(Number(clientCredit), alreadyAllocated, 0), sessionPrice), 0);
+      toast(choice === "waiting_for_payment"
+        ? { title: expected > 0.001 ? MC.completedAwaiting.replace("{amount}", `${cs}${expected.toFixed(2)}`) : MC.completedCovered }
+        : { title: MC.completedTitle, description: choice === "paid_from_prepayment"
             ? t("toast.sessionCompletedFromPrepayment", { symbol: cs, amount: sessionPrice.toFixed(2) })
-            : t("toast.sessionAlreadyPaid", { symbol: cs, amount: alreadyAllocated.toFixed(2) }),
-        });
-      }
+            : t("toast.sessionAlreadyPaid", { symbol: cs, amount: alreadyAllocated.toFixed(2) }) });
+      onOpenChange(false);
     } catch (e: any) {
       toast({ title: t("common.error"), description: describeError(e.message), variant: "destructive" });
     }
@@ -663,6 +655,7 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
         source,
       });
       setFlexDialogOpen(false);
+      onOpenChange(false);
       toast({
         title: t("toast.appointmentCompleted"),
         description: `${t("flexPrice.actualReceived")}: ${cs}${actualAmount.toFixed(2)}`,
@@ -795,7 +788,6 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
         amount: savedBillable.reduce((sum, ep) => sum + Number(ep.amount || 0), 0),
         awaiting: savedBillable.filter((ep) => ep.payment_state === "waiting_for_payment").reduce((sum, ep) => sum + Number(ep.amount || 0), 0) }
     : { n: groupBillingSummary.billableCount, total: groupBillingSummary.total, amount: groupBillingSummary.expectedAmount, awaiting: groupBillingSummary.expectedAmount };
-  const awaitingAfterCompletion = isGroupSession ? groupLine.awaiting : pay.outstanding;
   // Money can be registered for a completed meeting that still owes something,
   // or ahead of time for a scheduled one that no prepayment already covers.
   const canRegisterPayment = !isGroupSession && !!apt.client_id && pay.outstanding > 0.001 &&
@@ -807,11 +799,26 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
   const showEditPayment = !isActive && !isGroupSession && pay.paid > 0.001;
   const completing = completeAppointment.isPending || completeFromPrepayment.isPending ||
     completeFlexible.isPending || completeGroupSession.isPending || prepaidBusy;
-  const completeMeeting = () => {
-    if (isGroupSession) return isActive ? handleGroupQuickComplete("waiting_for_payment") : openComplete();
-    if (route === "prepaid_session") return completeFromPrepaidSessions();
-    return handleQuickComplete(route);
+  const completeMeeting = async () => {
+    if (isGroupSession && !isActive) return openComplete();
+    if (completeLock.current) return;
+    completeLock.current = true;
+    try {
+      if (isGroupSession) await handleGroupQuickComplete("waiting_for_payment");
+      else if (route === "prepaid_session") await completeFromPrepaidSessions();
+      else await handleQuickComplete(route);
+    } finally {
+      completeLock.current = false;
+    }
   };
+  // The button says what closing the meeting will do to money; it never records a new receipt.
+  const completeLabel = isGroupSession ? MC.completeAwaiting
+    : flexCredit ? MC.completeMeeting
+    : view.kind === "scheduled_prepaid_session" ? MC.completePrepaidSession
+    : view.kind === "scheduled_allocated" ? MC.completePaid
+    : view.kind === "scheduled_credit_full" || view.kind === "scheduled_credit_partial" ? MC.completeDeduct.replace("{amount}", money(view.fromCredit))
+    : view.kind === "scheduled_price" ? MC.completeAwaiting
+    : MC.completeMeeting;
 
   const sourceLabel = isGroupSession ? MC.sourceGroup : apt.recurring_rule_id ? MC.sourceRecurring : fromBooking ? MC.sourceBooking : MC.sourceManual;
   const recurrenceLabel = recurringRule
@@ -882,13 +889,6 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
               </TabsList>
 
               <TabsContent value="session" className="mt-4 space-y-4">
-              {completedHere === apt.id && apt.status === "completed" && (
-                <div role="status" data-testid="completion-result" className="flex items-start gap-2 rounded-xl border border-success/30 bg-success/10 p-3 text-sm font-medium text-foreground">
-                  <CheckCircle className="mt-0.5 h-4 w-4 shrink-0 text-success" />
-                  <span>{awaitingAfterCompletion > 0.001 ? MC.completedAwaiting.replace("{amount}", money(awaitingAfterCompletion)) : MC.completedCovered}</span>
-                </div>
-              )}
-
               {/* Payment: money for this meeting, kept apart from closing the meeting */}
               <section aria-label={MC.payment} data-testid="payment-section" className="rounded-xl border border-border bg-card p-4 shadow-card">
                 <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-foreground">
@@ -1241,11 +1241,11 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
               {/* One primary action: close the meeting. Payment is never recorded here. */}
               {isActive && (
                 <div className="sticky bottom-0 -mx-4 border-t border-border bg-background px-4 pb-2 pt-3 sm:-mx-6 sm:px-6">
-                  <Button data-testid="complete-meeting" className="h-12 w-full whitespace-normal rounded-xl text-sm font-semibold shadow-glow"
+                  <Button data-testid="complete-meeting" data-kind={view.kind} className="h-12 w-full whitespace-normal rounded-xl text-sm font-semibold shadow-glow"
                     disabled={completing || (isGroupSession && (groupAttendanceLoading || groupDataLoading || groupBillingData.length === 0))}
                     onClick={completeMeeting}>
                     <Check className="h-4 w-4 mr-2 shrink-0" />
-                    {completing ? t("calendar.saving") : MC.completeMeeting}
+                    {completing ? t("calendar.saving") : completeLabel}
                   </Button>
                 </div>
               )}
@@ -1744,16 +1744,16 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
         </DialogContent>
       </Dialog>
 
-      {/* Register payment: the same dialog the Payments page uses, with this meeting preselected */}
+      {/* Register payment: the standard Add payment window from Payments, fixed to this client and meeting */}
       {apt.client_id && !isGroupSession && (
-        <IncomeConfirmationDialog
+        <AddPaymentDialog
           open={registerOpen}
           onOpenChange={setRegisterOpen}
-          clientId={apt.client_id}
-          clientName={apt.clients?.name}
-          use12h={use12h}
-          prefill={{ amount: pay.outstanding, date: new Date().toISOString().split("T")[0], payment_method: defaultMethodCode }}
-          preselectAppointmentId={apt.id}
+          session={{
+            appointmentId: apt.id, clientId: apt.client_id, clientName: apt.clients?.name, outstanding: pay.outstanding,
+            label: `${format(new Date(apt.scheduled_at), "EEE, MMM d, yyyy", { locale: dateLocale })} · ${fmtTime(apt.scheduled_at)}${apt.services?.name ? ` · ${apt.services.name}` : ""}`,
+          }}
+          onSaved={() => { toast({ title: t("incomeConfirm.saved") }); onOpenChange(false); }}
         />
       )}
 
@@ -1773,6 +1773,7 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
         appointment={apt}
         use12h={use12h}
         intent={feeRecord ? "record" : "edit"}
+        onSaved={() => { if (feeRecord) onOpenChange(false); }}
         title={feeRecord ? `${MC.registerPayment} · ${MC.cancelFee}` : undefined}
       />
 

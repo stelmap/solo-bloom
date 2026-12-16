@@ -22,7 +22,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
 import { IncomeConfirmationDialog } from "@/components/IncomeConfirmationDialog";
-import { ClientCombobox } from "@/components/income/ClientCombobox";
+import { AddPaymentDialog } from "@/components/payments/AddPaymentDialog";
 import { INCOME_FLOW_COPY, INCOME_PAGE_COPY, normIncomeLang } from "@/lib/incomeFlowCopy";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useState, useMemo, useEffect } from "react";
@@ -124,7 +124,8 @@ export default function IncomePage() {
     flexTarget ? (flexTarget.client_id ?? flexTarget.clients?.id) : undefined,
   );
 
-  const [form, setForm] = useState({ amount: 0, date: new Date().toISOString().split("T")[0], description: "", payment_method: "cash", client_id: "" });
+  const [formState, setForm] = useState({ amount: 0, date: new Date().toISOString().split("T")[0], description: "", payment_method: "cash", client_id: "" });
+  const form = formState;
   const [search, setSearch] = useState("");
   const [clientFilter, setClientFilter] = useState("all");
   const [sortKey, setSortKey] = useState("name");
@@ -174,7 +175,8 @@ export default function IncomePage() {
 
 
 
-  const handleCreate = async () => {
+  const handleCreate = async (values?: { client_id: string; amount: number; date: string }) => {
+    const form = { ...formState, ...values };
     if (!form.amount) {
       toast({ title: t("common.error"), description: t("common.amount") + " *", variant: "destructive" });
       return;
@@ -296,38 +298,10 @@ export default function IncomePage() {
                 filtered.map((i: any) => [i.date, String(i.amount), i.source || "", localizeIncomeDescription(i.description, lang), storedMethodLabel(i, t)])
               );
             }}><Download className="h-4 w-4 mr-1" /> {IP.export}</Button>
-            <Dialog open={open} onOpenChange={setOpen}>
-              <DialogTrigger asChild>
-                <Button><Plus className="h-4 w-4 mr-1" /> {IP.addIncome}</Button>
-              </DialogTrigger>
-            <DialogContent className="sm:max-w-md">
-              <DialogHeader><DialogTitle>{t("income.addIncome")}</DialogTitle></DialogHeader>
-              <div className="space-y-4">
-                <div className="space-y-2">
-                  <Label>{t("income.paidBy")} *</Label>
-                  <ClientCombobox
-                    clients={clients as any[]}
-                    value={form.client_id}
-                    onChange={(id) => setForm((f) => ({ ...f, client_id: id }))}
-                    placeholder={IL.selectOrSearch}
-                    searchPlaceholder={IL.searchClients}
-                    emptyLabel={IL.noClients}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label>{t("common.amount")} ({cs}) *</Label>
-                  <Input type="number" step="0.01" min="0" value={form.amount || ""} onChange={e => setForm(f => ({ ...f, amount: parseFloat(e.target.value) || 0 }))} />
-                </div>
-                <div className="space-y-2">
-                  <Label>{t("common.date")} *</Label>
-                  <DatePicker date={form.date} onDateChange={(d) => setForm(f => ({ ...f, date: d }))} />
-                </div>
-                <Button onClick={handleCreate} className="w-full" disabled={!form.client_id || !(form.amount > 0) || !form.date}>
-                  {IL.continue}
-                </Button>
-              </div>
-            </DialogContent>
-          </Dialog>
+            <Button onClick={() => setOpen(true)}><Plus className="h-4 w-4 mr-1" /> {IP.addIncome}</Button>
+            <AddPaymentDialog open={open} onOpenChange={setOpen} clients={clients as any[]}
+              initial={{ client_id: form.client_id, amount: form.amount, date: form.date }}
+              onContinue={(v) => { setForm((f) => ({ ...f, ...v })); handleCreate(v); }} />
             </div>
             <p className="text-sm text-muted-foreground sm:text-right">{IP.addIncomeHint}</p>
           </div>

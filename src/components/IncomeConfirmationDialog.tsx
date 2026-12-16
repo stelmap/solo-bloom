@@ -24,7 +24,6 @@ import { INCOME_FLOW_COPY, normIncomeLang } from "@/lib/incomeFlowCopy";
 import { Search } from "lucide-react";
 import { describeError } from "@/lib/errorMessages";
 import { PaymentMethodPicker } from "@/components/payments/PaymentMethodPicker";
-import { meetingCardCopy } from "@/lib/meetingCard";
 
 interface Props {
   open: boolean;
@@ -225,22 +224,6 @@ export function IncomeConfirmationDialog({ open, onOpenChange, clientId, clientN
   const isUnlinked = linkedCount === 0;
   const allocOver = allocSum > numAmount + 0.001;
 
-  // Opened from a meeting that still owes money: the payment goes to that meeting, so only
-  // amount, date and method are asked. The full list stays one click away and nothing else changes:
-  // the same allocations are saved and anything above the amount due becomes a prepayment.
-  const MC = meetingCardCopy(lang);
-  const [manualAlloc, setManualAlloc] = useState(false);
-  const [saveFailed, setSaveFailed] = useState(false);
-  useEffect(() => { if (!open) { setManualAlloc(false); setSaveFailed(false); } }, [open]);
-  const boundTarget = !isEdit && !onBack && preselected
-    ? (enrichedAppointments.find((a: any) => a.id === preselected) ?? null) : null;
-  const compact = !!boundTarget && !manualAlloc;
-  const boundShare = boundTarget ? Number(Math.min(numAmount, Number(boundTarget._remaining)).toFixed(2)) : 0;
-  useEffect(() => {
-    if (!compact || !boundTarget) return;
-    setAllocs(boundShare > 0 ? { [boundTarget.id]: String(boundShare) } : {});
-  }, [compact, boundTarget?.id, boundShare]);
-
   const toggleApt = (apt: any, checked: boolean) => {
     setAllocs((prev) => {
       const next = { ...prev };
@@ -311,7 +294,6 @@ export function IncomeConfirmationDialog({ open, onOpenChange, clientId, clientN
       return;
     }
     try {
-      setSaveFailed(false);
       await save.mutateAsync({
         income_id: existingIncome?.id,
         client_id: clientId,
@@ -327,8 +309,6 @@ export function IncomeConfirmationDialog({ open, onOpenChange, clientId, clientN
       toast({ title: t("incomeConfirm.saved") });
       onOpenChange(false);
     } catch (e: any) {
-      // Stay open so nothing looks saved when it was not.
-      setSaveFailed(true);
       toast({ title: t("common.error"), description: describeError(e?.message), variant: "destructive" });
     }
   };
@@ -339,19 +319,13 @@ export function IncomeConfirmationDialog({ open, onOpenChange, clientId, clientN
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="max-w-2xl w-[calc(100vw-2rem)] max-h-[85vh] p-0 gap-0 flex flex-col overflow-hidden">
           <DialogHeader className="px-6 py-4 border-b border-border shrink-0">
-            <DialogTitle>{compact ? MC.registerPayment : IL.linkTitle}</DialogTitle>
+            <DialogTitle>{IL.linkTitle}</DialogTitle>
           </DialogHeader>
 
           <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
             {/* Compact, non-editable payment summary */}
             <div className="rounded-lg border border-border bg-muted/30 px-4 py-3 flex flex-wrap items-center gap-x-6 gap-y-2">
               <span className="font-semibold text-foreground">{clientName}</span>
-              {compact && boundTarget ? (
-                <span className="text-sm text-muted-foreground">
-                  {format(new Date(boundTarget.scheduled_at), "MMM d, yyyy", { locale: dateLocale })} · {formatScheduledTime(boundTarget.scheduled_at, use12h)}
-                  {boundTarget.services?.name ? ` · ${boundTarget.services.name}` : ""}
-                </span>
-              ) : (<>
               <span className="text-sm">
                 <span className="font-semibold text-foreground">{cs}{numAmount.toFixed(2)}</span>{" "}
                 <span className="text-muted-foreground">{IL.amountLabel}</span>
@@ -360,7 +334,6 @@ export function IncomeConfirmationDialog({ open, onOpenChange, clientId, clientN
                 <span className="font-medium text-foreground">{date}</span>{" "}
                 <span className="text-muted-foreground">{IL.paymentDate}</span>
               </span>
-              </>)}
               {onBack && (
                 <Button variant="link" size="sm" className="ml-auto h-auto p-0" onClick={onBack}>
                   {IL.edit}
@@ -384,32 +357,6 @@ export function IncomeConfirmationDialog({ open, onOpenChange, clientId, clientN
               </div>
             )}
 
-            {compact && boundTarget && (
-              <div data-testid="bound-allocation" className="space-y-1 rounded-lg border border-border bg-muted/30 px-4 py-3 text-sm">
-                <div className="flex items-baseline justify-between gap-3">
-                  <span className="text-foreground">{MC.appliesToThis}</span>
-                  <span data-testid="bound-share" className="font-semibold tabular-nums text-foreground">{cs}{boundShare.toFixed(2)}</span>
-                </div>
-                {Number(boundTarget._remaining) - boundShare > 0.001 && (
-                  <p data-testid="bound-remains" className="text-xs text-muted-foreground">
-                    {MC.remainsDue.replace("{amount}", `${cs}${(Number(boundTarget._remaining) - boundShare).toFixed(2)}`)}
-                  </p>
-                )}
-                {remainder > 0.001 && (
-                  <p data-testid="bound-excess" className="text-xs text-muted-foreground">
-                    {MC.excessToPrepayment.replace("{amount}", `${cs}${remainder.toFixed(2)}`)}
-                  </p>
-                )}
-                <Button type="button" variant="link" size="sm" data-testid="allocate-other" className="h-auto p-0 text-xs" onClick={() => setManualAlloc(true)}>
-                  {MC.allocateOther}
-                </Button>
-              </div>
-            )}
-            {saveFailed && (
-              <p role="alert" data-testid="payment-save-error" className="rounded-lg border border-destructive/40 bg-destructive/10 p-2 text-sm text-destructive">{MC.saveFailed}</p>
-            )}
-
-            {!compact && (<>
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative flex-1 min-w-[180px]">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -501,7 +448,6 @@ export function IncomeConfirmationDialog({ open, onOpenChange, clientId, clientN
                 {cs}{remainder.toFixed(2)} {IL.prepayment}
               </p>
             )}
-            </>)}
           </div>
 
           <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 px-6 py-4 border-t border-border bg-background shrink-0">

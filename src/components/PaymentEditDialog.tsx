@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { format } from "date-fns";
 import { useDateLocale } from "@/lib/dateLocale";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -33,6 +33,7 @@ interface PaymentEditDialogProps {
 export function PaymentEditDialog({ open, onOpenChange, appointment: apt, use12h = false, onSaved, intent = "edit", title }: PaymentEditDialogProps) {
   const defaultMethod = useDefaultPaymentMethodCode();
   const recording = intent === "record";
+  const saving = useRef(false); // a fast second click must not write the payment twice
   const { t } = useLanguage();
   const { symbol: cs } = useCurrency();
   const dateLocale = useDateLocale();
@@ -80,6 +81,8 @@ export function PaymentEditDialog({ open, onOpenChange, appointment: apt, use12h
       toast({ title: t("paymentEdit.errorMissingDate"), variant: "destructive" });
       return;
     }
+    if (saving.current) return;
+    saving.current = true;
     try {
       await correct.mutateAsync({
         appointmentId: apt.id,
@@ -99,6 +102,8 @@ export function PaymentEditDialog({ open, onOpenChange, appointment: apt, use12h
         description: describeError(e?.message),
         variant: "destructive",
       });
+    } finally {
+      saving.current = false;
     }
   };
 

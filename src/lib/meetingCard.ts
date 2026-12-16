@@ -97,6 +97,19 @@ export function sessionPaymentView(i: {
   return { ...base, kind: pay.state === "partial" ? "partial" : "due" };
 }
 
+/**
+ * A receipt registered from a meeting goes to that meeting first (owner decision, CAL-UX-03):
+ * what it covers there, what the meeting still owes, and what is left over. The leftover is
+ * never spread over other meetings here; the shared save keeps it as the client's prepayment.
+ */
+export function sessionReceiptSplit(amount: number, outstanding: number): { toSession: number; remaining: number; excess: number } {
+  const r = (n: number) => Math.round(n * 100) / 100;
+  const a = Math.max(Number(amount || 0), 0);
+  const o = Math.max(Number(outstanding || 0), 0);
+  const toSession = r(Math.min(a, o));
+  return { toSession, remaining: r(o - toSession), excess: r(a - toSession) };
+}
+
 /** Free-cancellation notice used until the practice can store its own value (needs a database field). */
 export const DEFAULT_CANCELLATION_NOTICE_HOURS = 24;
 
@@ -473,6 +486,10 @@ const EN_B = {
   excessToPrepayment: "{amount} above the amount due becomes a prepayment",
   allocateOther: "Split across other meetings",
   saveFailed: "The payment was not saved. Nothing was recorded; please try again.",
+  completeAwaiting: "Complete — awaiting payment",
+  completePaid: "Complete paid meeting",
+  completeDeduct: "Complete and deduct {amount}",
+  completePrepaidSession: "Complete and deduct 1 prepaid meeting",
   amount: "Amount",
   paymentDate: "Payment date",
 };
@@ -505,6 +522,10 @@ const B: Record<string, typeof EN_B> = {
     excessToPrepayment: "{amount} понад суму до оплати стане передоплатою",
     allocateOther: "Розподілити на інші сесії",
     saveFailed: "Оплату не збережено. Нічого не записано, спробуйте ще раз.",
+    completeAwaiting: "Завершити — очікується оплата",
+    completePaid: "Завершити оплачену сесію",
+    completeDeduct: "Завершити і списати {amount}",
+    completePrepaidSession: "Завершити і списати 1 передоплачену сесію",
     amount: "Сума",
     paymentDate: "Дата оплати",
   },
@@ -535,6 +556,10 @@ const B: Record<string, typeof EN_B> = {
     excessToPrepayment: "{amount} сверх суммы к оплате станет предоплатой",
     allocateOther: "Распределить на другие встречи",
     saveFailed: "Оплата не сохранена. Ничего не записано, попробуйте ещё раз.",
+    completeAwaiting: "Завершить — ожидается оплата",
+    completePaid: "Завершить оплаченную встречу",
+    completeDeduct: "Завершить и списать {amount}",
+    completePrepaidSession: "Завершить и списать 1 предоплаченную встречу",
     amount: "Сумма",
     paymentDate: "Дата оплаты",
   },
@@ -565,6 +590,10 @@ const B: Record<string, typeof EN_B> = {
     excessToPrepayment: "{amount} ponad kwotę do zapłaty stanie się przedpłatą",
     allocateOther: "Rozdziel na inne spotkania",
     saveFailed: "Płatność nie została zapisana. Nic nie zapisano, spróbuj ponownie.",
+    completeAwaiting: "Zakończ — oczekiwana płatność",
+    completePaid: "Zakończ opłacone spotkanie",
+    completeDeduct: "Zakończ i pobierz {amount}",
+    completePrepaidSession: "Zakończ i pobierz 1 opłacone z góry spotkanie",
     amount: "Kwota",
     paymentDate: "Data płatności",
   },
@@ -595,6 +624,10 @@ const B: Record<string, typeof EN_B> = {
     excessToPrepayment: "{amount} au-delà du montant dû deviennent un prépaiement",
     allocateOther: "Répartir sur d'autres rendez-vous",
     saveFailed: "Le paiement n'a pas été enregistré. Rien n'a été écrit, veuillez réessayer.",
+    completeAwaiting: "Terminer — paiement attendu",
+    completePaid: "Terminer le rendez-vous payé",
+    completeDeduct: "Terminer et déduire {amount}",
+    completePrepaidSession: "Terminer et déduire 1 rendez-vous prépayé",
     amount: "Montant",
     paymentDate: "Date du paiement",
   },
@@ -625,6 +658,10 @@ const B: Record<string, typeof EN_B> = {
     excessToPrepayment: "{amount} über dem offenen Betrag werden zur Vorauszahlung",
     allocateOther: "Auf andere Termine aufteilen",
     saveFailed: "Die Zahlung wurde nicht gespeichert. Es wurde nichts erfasst, bitte erneut versuchen.",
+    completeAwaiting: "Abschließen — Zahlung offen",
+    completePaid: "Bezahlten Termin abschließen",
+    completeDeduct: "Abschließen und {amount} abziehen",
+    completePrepaidSession: "Abschließen und 1 vorausbezahlten Termin abziehen",
     amount: "Betrag",
     paymentDate: "Zahlungsdatum",
   },

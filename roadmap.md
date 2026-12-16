@@ -267,3 +267,8 @@ Implementation delegated to the separate “Real interactive product experience�
 - [ ] Owner decision: "Сесія" wording in the other five languages and in the rest of the Ukrainian app ("Скасувати зустріч", "Нотатки сеансу" still come from the shared dictionary).
 - [ ] Owner decision: keep or remove the group "Participant billing" step, which still offers one paid/awaiting choice for all participants.
 - [ ] Known weakness left as is (no new write path allowed): the existing payment correction used for a cancellation fee is not atomic.
+
+## CAL-UX-03 Completion labels, closing behaviour, session payment (preview only)
+- [x] Outcome-specific Complete labels; card closes after successful completion/payment; shared Add payment window with fixed client and meeting, receipt applied to the opened meeting first (screenshots in Files: cal-ux-03-*.png).
+- [ ] Blocked on owner approval of docs/calendar/CAL-UX-03-proposed-migrations.sql: part 1 per-meeting calendar colour (no colour is stored anywhere today), part 2 cancellation fee through the standard window, part 3 all-or-nothing duplicate-proof receipt saving (not production-ready without it).
+
