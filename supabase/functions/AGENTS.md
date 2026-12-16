@@ -1,1 +1,2 @@
 - Google Calendar: exported events come only from _shared/googleCalendarEvent.ts (generic title, deterministic id); imported busy time lives only in google_calendar_external_blocks, so client data never leaves and KPIs stay clean.
+- Google Calendar sync: all Google calls go through _shared/googleCalendarSync.ts; meeting writes only enqueue (google_calendar_sync_queue via DB triggers) and the queue is drained by the owner flush, push webhook and 15-minute cron, so a Google outage never blocks saving a meeting and each source keeps exactly one event.

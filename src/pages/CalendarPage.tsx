@@ -1,3 +1,7 @@
+import { useGoogleExternalBlocks } from "@/hooks/useGoogleCalendar";
+import { busySegmentsByDate, segmentAnchorHour } from "@/lib/googleCalendarBlocks";
+import { ExternalBusyBlock } from "@/components/calendar/ExternalBusyBlock";
+import { googleCalendarText } from "@/i18n/googleCalendarText";
 import { bookingShareUrl } from "@/lib/therapistProfile";
 import { MeetingDurationInput } from "@/components/MeetingDurationInput";
 import { durationFromEnd, meetingEndTime, parseMeetingDuration, parseNonnegativePrice, serviceMeetingDuration, timeMinutes } from "@/lib/meetingDuration";
@@ -380,6 +384,8 @@ export default function CalendarPage() {
   const { data: profile } = useProfile();
   const { data: workingSchedule = [] } = useWorkingSchedule();
   const { data: daysOff = [] } = useDaysOff();
+  const { data: externalBlocks = [] } = useGoogleExternalBlocks();
+  const externalBusyByDate = useMemo(() => busySegmentsByDate(externalBlocks), [externalBlocks]);
   const { user } = useAuth();
   const { prefs: calPrefs, update: updateCalPrefs, setFilters: setQuickFilters, resetFilters: resetQuickFilters } = useCalendarPrefs(user?.id);
   const quickFilterCount = countActiveQuickFilters(calPrefs.filters);
@@ -422,6 +428,7 @@ export default function CalendarPage() {
   const { toast } = useToast();
   const qc = useQueryClient();
   const { t, lang } = useLanguage();
+  const googleText = googleCalendarText(lang as string);
   const bookingUrl = bookingHandle ? bookingShareUrl(bookingHandle, lang) : "";
   const dateLocale = getDateLocale(lang);
   const { symbol: cs } = useCurrency();
@@ -2971,6 +2978,19 @@ export default function CalendarPage() {
                               <Plus className="h-4 w-4 text-primary/40" />
                             </div>
                           )}
+                          {(externalBusyByDate[format(day, "yyyy-MM-dd")] || [])
+                            .filter(seg => segmentAnchorHour(seg, displayStart, displayEnd) === hour)
+                            .map(seg => (
+                              <ExternalBusyBlock
+                                key={seg.id}
+                                segment={seg}
+                                rowHeight={rowHeight}
+                                cellHour={hour}
+                                lastHourExclusive={displayEnd}
+                                label={googleText.busy}
+                                tooltip={googleText.busyTooltip}
+                              />
+                            ))}
                           {(blockedBlocksByDate[format(day, "yyyy-MM-dd")] || [])
                             .filter(b => Math.floor(toMin(b.start) / 60) === hour)
                             .map(b => (

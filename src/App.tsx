@@ -72,6 +72,7 @@ const PaymentAuditPage = lazyWithReload(() => import("./pages/PaymentAuditPage")
 const InvoiceRegisterPage = lazyWithReload(() => import("./pages/InvoiceRegisterPage"));
 const ReferralProgramPage = lazyWithReload(() => import("./pages/ReferralProgramPage"));
 const SettingsPage = lazyWithReload(() => import("./pages/SettingsPage"));
+const GoogleCalendarReturn = lazyWithReload(() => import("./pages/oauth/GoogleCalendarReturn"));
 const PracticeProfilePage = lazyWithReload(() => import("./pages/PracticeProfilePage"));
 const CalendarSettingsPage = lazyWithReload(() => import("./pages/CalendarSettingsPage"));
 const FinanceSettingsPage = lazyWithReload(() => import("./pages/FinanceSettingsPage"));
@@ -203,6 +204,7 @@ const App = () => {
                 <Route path="/breakeven" element={<Navigate to="/finances/breakeven" replace />} />
                 <Route path="/financial" element={<Navigate to="/finances" replace />} />
 
+                <Route path="/oauth/google-calendar/return" element={<GoogleCalendarReturn />} />
                 <Route path="/settings" element={<ProtectedRoute><SettingsPage /></ProtectedRoute>} />
                 <Route path="/settings/practice" element={<ProtectedRoute><PracticeProfilePage /></ProtectedRoute>} />
                 <Route path="/settings/agreements" element={<ProtectedRoute><AgreementTemplatesPage /></ProtectedRoute>} />

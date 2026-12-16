@@ -2131,6 +2131,46 @@ export type Database = {
         }
         Relationships: []
       }
+      google_calendar_sync_queue: {
+        Row: {
+          attempts: number
+          created_at: string
+          id: number
+          last_error: string | null
+          next_attempt_at: string
+          source_id: string
+          source_type: string
+          updated_at: string
+          user_id: string
+          version: number
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          created_at?: string
+          id?: never
+          last_error?: string | null
+          next_attempt_at?: string
+          source_id: string
+          source_type: string
+          updated_at?: string
+          user_id: string
+          version?: number
+        }
+        Update: {
+          attempts?: number
+          created_at?: string
+          id?: never
+          last_error?: string | null
+          next_attempt_at?: string
+          source_id?: string
+          source_type?: string
+          updated_at?: string
+          user_id?: string
+          version?: number
+        }
+        Relationships: []
+      }
       google_calendar_sync_state: {
         Row: {
           channel_expires_at: string | null

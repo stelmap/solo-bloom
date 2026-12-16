@@ -5,6 +5,8 @@ import { AppearanceSection, SecuritySection, NotificationsSection } from "@/comp
 import { ConnectedAccountsSection } from "@/components/ConnectedAccountsSection";
 import { SubscriptionSection } from "@/components/SubscriptionSection";
 import { PrivacySection } from "@/components/settings/PrivacySection";
+import { GoogleCalendarCard } from "@/components/settings/GoogleCalendarCard";
+import { googleCalendarText } from "@/i18n/googleCalendarText";
 import { MfaAndTimeoutSection } from "@/components/settings/MfaAndTimeoutSection";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -15,7 +17,7 @@ import { track } from "@/lib/analytics";
 
 export default function SettingsPage() {
   useEffect(() => { track("settings_opened"); }, []);
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   return (
     <AppLayout>
       <div className="space-y-6 max-w-4xl">
@@ -31,6 +33,7 @@ export default function SettingsPage() {
             <TabsTrigger value="security">{t("settings.security")}</TabsTrigger>
             <TabsTrigger value="notifications">{t("settings.notifications")}</TabsTrigger>
             <TabsTrigger value="connected">{t("settings.connectedAccounts")}</TabsTrigger>
+            <TabsTrigger value="integrations">{googleCalendarText(lang as string).tab}</TabsTrigger>
             <TabsTrigger value="subscription">{t("settings.subscriptionTab")}</TabsTrigger>
             <TabsTrigger value="documents">{t("settings.documents")}</TabsTrigger>
             <TabsTrigger value="privacy">{t("settings.privacyAndData")}</TabsTrigger>
@@ -64,6 +67,7 @@ export default function SettingsPage() {
           </TabsContent>
           <TabsContent value="notifications"><NotificationsSection /></TabsContent>
           <TabsContent value="connected"><ConnectedAccountsSection /></TabsContent>
+          <TabsContent value="integrations"><GoogleCalendarCard /></TabsContent>
           <TabsContent value="subscription"><SubscriptionSection /></TabsContent>
           <TabsContent value="documents">
             <Card>

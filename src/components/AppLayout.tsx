@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { usePracticeLiveUpdates } from "@/hooks/usePracticeLiveUpdates";
+import { useGoogleCalendarFlush } from "@/hooks/useGoogleCalendar";
 import { claimStoredReferral } from "@/lib/referral";
 import { cn } from "@/lib/utils";
 import { useSidebarPinned } from "@/hooks/useSidebarPinned";
@@ -18,6 +19,7 @@ export function AppLayout({ children, fluid = false, wide = false }: { children:
   const sidebarOffset = pinned ? "lg:ml-[216px]" : "lg:ml-[68px]";
   useSoundReminder();
   usePracticeLiveUpdates();
+  useGoogleCalendarFlush();
   useEffect(() => { claimStoredReferral().catch(() => {}); }, []);
   useTaxAccrualSync();
 
