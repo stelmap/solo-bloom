@@ -1,0 +1,1 @@
+- Google Calendar: exported events come only from _shared/googleCalendarEvent.ts (generic title, deterministic id); imported busy time lives only in google_calendar_external_blocks, so client data never leaves and KPIs stay clean.
