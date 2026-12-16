@@ -261,3 +261,9 @@ Implementation delegated to the separate “Real interactive product experience�
 - [ ] Owner decisions: confirm 24 h default; whether a charged cancellation should offer Register payment (now Edit payment); visual refinement.
 - [ ] Not verified: real saves against the database (all writes intercepted), pair meetings, group supervision with real data.
 
+## CAL-UX-02B Meeting card refinement (preview only)
+- [x] Default tab wording, one-line payment lead, collapsed debt details and notes, inline completion result, prepayment states, cancellation fee, concise group line (screenshots in Files: cal-ux-02b-*.png).
+- [ ] Blocked, needs owner approval of a database function change: partial payment of a cancellation fee and linking a cancellation fee through the normal payment window (recalc_appointment_payment_status resets cancelled meetings to not_applicable).
+- [ ] Owner decision: "Сесія" wording in the other five languages and in the rest of the Ukrainian app ("Скасувати зустріч", "Нотатки сеансу" still come from the shared dictionary).
+- [ ] Owner decision: keep or remove the group "Participant billing" step, which still offers one paid/awaiting choice for all participants.
+- [ ] Known weakness left as is (no new write path allowed): the existing payment correction used for a cancellation fee is not atomic.

@@ -6,11 +6,12 @@ import { invalidatePrepaid } from "@/components/clients/PrepaidSessionsCard";
 import { PaymentMethodPicker } from "@/components/payments/PaymentMethodPicker";
 import { pmCopy } from "@/components/payments/paymentMethodsCopy";
 import { IncomeConfirmationDialog } from "@/components/IncomeConfirmationDialog";
-import { completionRoute, meetingPaymentSummary, meetingCardCopy, cancellationRule, cancelReasonLabel, DEFAULT_CANCELLATION_NOTICE_HOURS, type CancelKind } from "@/lib/meetingCard";
+import { completionRoute, meetingPaymentSummary, sessionPaymentView, isActiveMeeting, meetingCardCopy, cancellationRule, cancelReasonLabel, DEFAULT_CANCELLATION_NOTICE_HOURS, type CancelKind } from "@/lib/meetingCard";
 import { practiceClock } from "@/lib/calendarClock";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useDefaultPaymentMethodCode, storedMethodLabel } from "@/hooks/usePaymentMethods";
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { ClientPicker } from "@/components/ClientPicker";
@@ -28,7 +29,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Separator } from "@/components/ui/separator";
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
 import {
-  CheckCircle, XCircle, Ban, Clock, Pencil, Trash2, DollarSign, Repeat, Save, X, FileText, Bell, Send, Users, Check, MinusCircle, ChevronRight, User, Tag, Calendar as CalendarIcon, CreditCard, Coins,
+  CheckCircle, XCircle, Ban, Clock, Pencil, Trash2, DollarSign, Repeat, Save, X, FileText, Bell, Send, Users, Check, MinusCircle, ChevronRight, ChevronDown, User, Tag, Calendar as CalendarIcon, CreditCard, Coins,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -179,6 +180,19 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
   const [cancelKind, setCancelKind] = useState<CancelKind | null>(null);
   const [tab, setTab] = useState("session");
   useEffect(() => { setTab("session"); }, [apt?.id]);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [feeRecord, setFeeRecord] = useState(false);
+  useEffect(() => { setDetailsOpen(false); setNotesOpen(false); }, [apt?.id]);
+  // Inline result of closing the meeting: shown only once the refreshed meeting really is completed.
+  const [completedHere, setCompletedHere] = useState<string | null>(null);
+  const lastSeen = useRef<{ id?: string; status?: string }>({});
+  useEffect(() => {
+    const prev = lastSeen.current;
+    if (apt && prev.id === apt.id && isActiveMeeting(prev.status) && apt.status === "completed") setCompletedHere(apt.id);
+    if (prev.id !== apt?.id) setCompletedHere(null);
+    lastSeen.current = { id: apt?.id, status: apt?.status };
+  }, [apt?.id, apt?.status]);
   const [sendingReminder, setSendingReminder] = useState(false);
   const [notesDialogOpen, setNotesDialogOpen] = useState(false);
   const [notesDialogAppointmentId, setNotesDialogAppointmentId] = useState<string | null>(null);
@@ -585,12 +599,13 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
         paymentMethod: groupPaymentMethod,
       });
       qc.invalidateQueries({ queryKey: ["group-session-payments", groupSessionId] });
-      toast({
-        title: MC.completedTitle,
-        description: state === "waiting_for_payment"
-          ? MC.completedExpected.replace("{amount}", `${cs}${groupBillingSummary.expectedAmount.toFixed(2)}`)
-          : t("toast.sessionCompletedIncome", { symbol: cs, amount: groupBillingSummary.expectedAmount.toFixed(2) }),
-      });
+      // Awaiting payment is reported inline on the card (completion-result), not in a second message.
+      if (state !== "waiting_for_payment") {
+        toast({
+          title: MC.completedTitle,
+          description: t("toast.sessionCompletedIncome", { symbol: cs, amount: groupBillingSummary.expectedAmount.toFixed(2) }),
+        });
+      }
     } catch (e: any) {
       toast({ title: t("common.error"), description: describeError(e.message), variant: "destructive" });
     }
@@ -620,14 +635,15 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
           price: sessionPrice, paymentMethod, paymentStatus: choice,
         });
       }
-      toast({
-        title: MC.completedTitle,
-        description: choice === "waiting_for_payment"
-          ? MC.completedExpected.replace("{amount}", priceStr)
-          : choice === "paid_from_prepayment"
+      // Awaiting payment is reported inline on the card (completion-result), not in a second message.
+      if (choice !== "waiting_for_payment") {
+        toast({
+          title: MC.completedTitle,
+          description: choice === "paid_from_prepayment"
             ? t("toast.sessionCompletedFromPrepayment", { symbol: cs, amount: sessionPrice.toFixed(2) })
             : t("toast.sessionAlreadyPaid", { symbol: cs, amount: alreadyAllocated.toFixed(2) }),
-      });
+        });
+      }
     } catch (e: any) {
       toast({ title: t("common.error"), description: describeError(e.message), variant: "destructive" });
     }
@@ -732,10 +748,63 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
   const pay = meetingPaymentSummary({
     status: apt.status, paymentStatus: apt.payment_status, price: sessionPrice, allocated: alreadyAllocated,
   });
+  const view = sessionPaymentView({
+    status: apt.status, paymentStatus: apt.payment_status, price: sessionPrice, allocated: alreadyAllocated,
+    creditBalance: Number(clientCredit), route,
+  });
+  const money = (n: number) => `${cs}${Number(n || 0).toFixed(2)}`;
+  const cancelledLike = apt.status === "cancelled" || apt.status === "no-show";
+  // The amount is confirmed in its own step for flexible prices, so no exact deduction is promised here.
+  const flexCredit = flexibleEnabled && (view.kind === "scheduled_credit_full" || view.kind === "scheduled_credit_partial");
+  const lead: { label: string; amount?: number; tone?: string; sub?: string; subBox?: boolean } = (() => {
+    switch (view.kind) {
+      case "no_charge": return { label: cancelledLike ? MC.noChargeCancelled : MC.noCharge };
+      case "scheduled_price": return { label: MC.priceThis, amount: view.price, sub: MC.notDueYet };
+      case "scheduled_allocated": return { label: t("payment.paidAdvance"), amount: view.price, tone: "text-success", sub: MC.noSecondDebit };
+      case "scheduled_credit_full": return { label: MC.priceThis, amount: view.price, subBox: true,
+        sub: flexCredit ? `${MC.creditAvailable}: ${money(Number(clientCredit))}`
+          : MC.creditWillCover.replace("{amount}", money(view.fromCredit)).replace("{left}", money(view.creditAfter)) };
+      case "scheduled_credit_partial": return { label: MC.priceThis, amount: view.price, subBox: true,
+        sub: flexCredit ? `${MC.creditAvailable}: ${money(Number(clientCredit))}`
+          : MC.creditPartial.replace("{amount}", money(view.fromCredit)).replace("{due}", money(view.due)) };
+      case "scheduled_prepaid_session": return { label: MC.priceThis, amount: view.price, subBox: true, sub: PP.left.replace("{n}", String(prepaidLeft)) };
+      case "partial": return { label: MC.dueThis, amount: view.due, tone: "text-destructive", sub: `${MC.paid} ${money(view.paid)}` };
+      case "paid": return { label: MC.paid, amount: view.price, tone: "text-success" };
+      case "paid_prepayment": return { label: MC.paidFromPrepayment, amount: view.price, tone: "text-success", sub: MC.noSecondDebit };
+      case "cancel_fee_due": return { label: MC.cancelFee, amount: view.due, tone: "text-destructive" };
+      case "cancel_fee_partial": return { label: MC.cancelFee, amount: view.due, tone: "text-destructive", sub: `${MC.paid} ${money(view.paid)}` };
+      case "cancel_fee_paid": return { label: MC.cancelFee, amount: view.price, tone: "text-success", sub: `${MC.paid} ${money(view.paid)}` };
+      default: return { label: MC.dueThis, amount: view.due, tone: "text-destructive" };
+    }
+  })();
+  const headerPay = isActive && (isGroupSession || view.kind === "scheduled_price" || view.kind === "scheduled_credit_partial" || view.kind === "scheduled_prepaid_session")
+    ? { label: MC.badgeNotPaidYet, color: "text-muted-foreground" }
+    : isGroupSession ? payInfo
+    : view.kind === "scheduled_credit_full" ? { label: MC.badgeCreditCovers, color: "text-primary" }
+    : view.kind === "scheduled_allocated" ? { label: t("payment.paidAdvance"), color: "text-success" }
+    : view.kind === "cancel_fee_paid" ? { label: `${MC.cancelFee} · ${MC.paid}`, color: "text-success" }
+    : view.kind === "cancel_fee_due" || view.kind === "cancel_fee_partial" ? { label: MC.cancelFee, color: "text-warning" }
+    : payInfo;
+  // Whether the client's total debt already contains this meeting: read from the debt rows themselves.
+  const debtForThis = ((clientDebtData?.items ?? []) as any[])
+    .filter((r) => r.appointment_id === apt.id).reduce((sum, r) => sum + Number(r.amount || 0), 0);
+  // Group money in one line: saved participant charges once closed, otherwise the preview from attendance.
+  const savedBillable = (existingPayments as any[]).filter((ep) => ep.billing_rule_applied);
+  const groupLine = apt.status === "completed" && existingPayments.length > 0
+    ? { n: savedBillable.length, total: existingPayments.length,
+        amount: savedBillable.reduce((sum, ep) => sum + Number(ep.amount || 0), 0),
+        awaiting: savedBillable.filter((ep) => ep.payment_state === "waiting_for_payment").reduce((sum, ep) => sum + Number(ep.amount || 0), 0) }
+    : { n: groupBillingSummary.billableCount, total: groupBillingSummary.total, amount: groupBillingSummary.expectedAmount, awaiting: groupBillingSummary.expectedAmount };
+  const awaitingAfterCompletion = isGroupSession ? groupLine.awaiting : pay.outstanding;
   // Money can be registered for a completed meeting that still owes something,
   // or ahead of time for a scheduled one that no prepayment already covers.
   const canRegisterPayment = !isGroupSession && !!apt.client_id && pay.outstanding > 0.001 &&
     (apt.status === "completed" || (isActive && route === "waiting_for_payment"));
+  // A cancellation fee nobody has paid yet is recorded through the existing payment correction flow;
+  // "Edit payment" is offered only once a real payment exists.
+  const showRecordFee = !isGroupSession && !!apt.client_id && view.kind === "cancel_fee_due";
+  // Group money is per participant, so the single-payment correction is not offered for group meetings.
+  const showEditPayment = !isActive && !isGroupSession && pay.paid > 0.001;
   const completing = completeAppointment.isPending || completeFromPrepayment.isPending ||
     completeFlexible.isPending || completeGroupSession.isPending || prepaidBusy;
   const completeMeeting = () => {
@@ -789,9 +858,9 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
               <span data-testid="meeting-status" className={cn("inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold", statusInfo.color)}>
                 {statusInfo.label}
               </span>
-              <span data-testid="payment-status" className={cn("inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold", payInfo.color,
-                payInfo.color.includes("destructive") ? "bg-destructive/10" : payInfo.color.includes("success") ? "bg-success/10" : payInfo.color.includes("warning") ? "bg-warning/10" : "bg-muted")}>
-                {payInfo.label}
+              <span data-testid="payment-status" className={cn("inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold", headerPay.color,
+                headerPay.color.includes("destructive") ? "bg-destructive/10" : headerPay.color.includes("success") ? "bg-success/10" : headerPay.color.includes("warning") ? "bg-warning/10" : headerPay.color.includes("primary") ? "bg-primary/10" : "bg-muted")}>
+                {headerPay.label}
               </span>
               {isGroupSession && (
                 <Badge variant="outline" className="gap-1 rounded-full bg-card px-2.5 py-0.5 text-xs font-medium"><Users className="h-3 w-3" />{t("groups.groupSession")}</Badge>
@@ -813,139 +882,124 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
               </TabsList>
 
               <TabsContent value="session" className="mt-4 space-y-4">
+              {completedHere === apt.id && apt.status === "completed" && (
+                <div role="status" data-testid="completion-result" className="flex items-start gap-2 rounded-xl border border-success/30 bg-success/10 p-3 text-sm font-medium text-foreground">
+                  <CheckCircle className="mt-0.5 h-4 w-4 shrink-0 text-success" />
+                  <span>{awaitingAfterCompletion > 0.001 ? MC.completedAwaiting.replace("{amount}", money(awaitingAfterCompletion)) : MC.completedCovered}</span>
+                </div>
+              )}
+
               {/* Payment: money for this meeting, kept apart from closing the meeting */}
               <section aria-label={MC.payment} data-testid="payment-section" className="rounded-xl border border-border bg-card p-4 shadow-card">
-                <div className="mb-3 flex items-center justify-between gap-2">
-                  <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                    <Coins className="h-4 w-4" />{MC.payment}
-                  </h3>
-                </div>
+                <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-foreground">
+                  <Coins className="h-4 w-4" />{MC.payment}
+                </h3>
 
                 {!isGroupSession && (
-                  <dl className="grid grid-cols-3 gap-2 text-center">
-                    <div className="rounded-lg bg-muted/40 px-2 py-2">
-                      <dt className="text-[11px] text-muted-foreground">{t("calendar.price")}</dt>
-                      <dd data-testid="payment-price" className="text-sm font-semibold tabular-nums text-foreground">{cs}{pay.price.toFixed(2)}</dd>
+                  <div data-testid="payment-lead" data-kind={view.kind}>
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                      <span data-testid="payment-lead-label" className="text-sm font-medium text-foreground">{lead.label}</span>
+                      {lead.amount != null && (
+                        <span data-testid="payment-lead-amount" className={cn("text-xl font-bold tabular-nums", lead.tone ?? "text-foreground")}>{money(lead.amount)}</span>
+                      )}
                     </div>
-                    <div className="rounded-lg bg-muted/40 px-2 py-2">
-                      <dt className="text-[11px] text-muted-foreground">{MC.paid}</dt>
-                      <dd data-testid="payment-paid" className={cn("text-sm font-semibold tabular-nums", pay.paid > 0.001 ? "text-success" : "text-foreground")}>
-                        {pay.state === "none" ? "—" : `${cs}${pay.paid.toFixed(2)}`}
-                      </dd>
-                    </div>
-                    <div className="rounded-lg bg-muted/40 px-2 py-2">
-                      <dt className="text-[11px] text-muted-foreground">{MC.outstanding}</dt>
-                      <dd data-testid="payment-outstanding" className={cn("text-sm font-semibold tabular-nums", !isActive && pay.outstanding > 0.001 ? "text-destructive" : "text-foreground")}>
-                        {pay.state === "none" ? "—" : `${cs}${pay.outstanding.toFixed(2)}`}
-                      </dd>
-                    </div>
-                  </dl>
-                )}
-
-                {isGroupSession && apt.status !== "completed" && (
-                  <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted/40 p-3 text-sm">
-                    <span className="text-muted-foreground">{t("groups.billableParticipants")}</span>
-                    <span className="text-right font-medium">{groupBillingSummary.billableCount} / {groupBillingSummary.total}</span>
-                    <span className="text-muted-foreground">{t("groups.expectedAmount")}</span>
-                    <span className="text-right font-semibold tabular-nums">{cs}{groupBillingSummary.expectedAmount.toFixed(2)}</span>
-                  </div>
-                )}
-                {isGroupSession && apt.status === "completed" && existingPayments.length > 0 && (
-                  <div className="space-y-2">
-                  <div className="space-y-1.5">
-                    {existingPayments.map((ep: any) => (
-                      <div key={ep.id} className="flex items-center justify-between p-2 rounded-lg bg-muted/20 text-sm">
-                        <div className="flex items-center gap-2">
-                          <span className="font-medium">{ep.clients?.name}</span>
-                          <Badge variant="outline" className={cn("text-[10px]",
-                            ep.payment_state === "paid_now" || ep.payment_state === "paid_in_advance" ? "border-success/30 text-success" :
-                            ep.payment_state === "waiting_for_payment" ? "border-warning/30 text-warning" :
-                            "border-border text-muted-foreground"
-                          )}>
-                            {ep.billing_rule_applied
-                              ? (ep.payment_state === "paid_now" ? t("payment.paid") : ep.payment_state === "paid_in_advance" ? t("payment.paidAdvance") : ep.payment_state === "waiting_for_payment" ? t("payment.waiting") : "—")
-                              : t("groups.notBillable")}
-                          </Badge>
-                        </div>
-                        <span className={cn("font-semibold", ep.billing_rule_applied ? "" : "text-muted-foreground line-through")}>
-                          {cs}{Number(ep.amount).toFixed(2)}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="rounded-lg border border-border p-3 grid grid-cols-2 gap-1 text-sm">
-                    <span className="text-muted-foreground">{t("groups.expectedAmount")}</span>
-                    <span className="text-right font-semibold">
-                      {cs}{existingPayments.filter((ep: any) => ep.billing_rule_applied).reduce((s: number, ep: any) => s + Number(ep.amount), 0).toFixed(2)}
-                    </span>
-                  </div>
+                    {lead.sub && (
+                      <p data-testid="payment-lead-sub" className={cn("mt-1.5 text-sm",
+                        lead.subBox ? "rounded-md border border-primary/20 bg-primary/5 px-2.5 py-1.5 text-foreground" : "text-muted-foreground")}>
+                        {lead.sub}
+                      </p>
+                    )}
+                    {isActive && prepaidMode && prepaidLeft <= 0 && (
+                      <p className="mt-2 rounded-lg border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">{PP.noneLeft}</p>
+                    )}
                   </div>
                 )}
 
-                <div className="mt-3 space-y-2 text-sm empty:hidden">
-                  {flexApplied && (
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-muted-foreground">{MC.standardPrice}</span>
-                      <span className="flex items-center gap-2">
-                        <span className="font-medium tabular-nums">{cs}{flexStandardPrice.toFixed(2)}</span>
-                        {showsFlexibleLabel(flexStandardPrice, Number(apt.price)) && (
-                          <Badge variant="outline" className="text-[10px]">{t("flexPrice.applied")}</Badge>
-                        )}
-                      </span>
-                    </div>
-                  )}
-                  {(apt as any).price_override_reason && (
-                    <div className="flex items-start gap-2 rounded-md bg-muted/50 p-2">
-                      <Badge variant="outline" className="shrink-0 text-[10px]">{t("pricing.overridden")}</Badge>
-                      <p className="text-xs italic text-muted-foreground">{(apt as any).price_override_reason}</p>
-                    </div>
-                  )}
-                  {hasPrepayment && !isGroupSession && (
-                    <div className="flex items-center justify-between rounded-md border border-primary/20 bg-primary/5 px-2 py-1.5">
-                      <span className="text-xs text-muted-foreground">{t("prepayment.balance")}</span>
-                      <span className="text-xs font-semibold text-primary">
-                        +{cs}{Number(clientCredit).toFixed(2)}
-                        {sessionPrice > 0
-                          ? ` · ${t("prepayment.sessionsShort").replace(/\{\s*count\s*\}/g, String(Math.floor(Number(clientCredit) / sessionPrice)))}`
-                          : ""}
-                      </span>
-                    </div>
-                  )}
-                  {!isGroupSession && prepaidMode && prepaidLeft > 0 && (
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-muted-foreground">{t("prepayment.balance")}</span>
-                      <span data-testid="prepaid-meetings-left" className="font-medium">{PP.left.replace("{n}", String(prepaidLeft))}</span>
-                    </div>
-                  )}
-                  {!isGroupSession && clientDebt > 0.001 && (
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-muted-foreground">{MC.clientDebt}</span>
-                      <span data-testid="client-debt" className="font-semibold tabular-nums text-destructive">{cs}{clientDebt.toFixed(2)}</span>
-                    </div>
-                  )}
-                  {!isGroupSession && usedMethods.length > 0 && (
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-muted-foreground">{MC.methodUsed}</span>
-                      <span data-testid="payment-method-used" className="font-medium text-right">{usedMethods.join(", ")}</span>
-                    </div>
-                  )}
-                  {isActive && prepaidMode && prepaidLeft <= 0 && (
-                    <p className="rounded-lg border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">{PP.noneLeft}</p>
-                  )}
-                  {isActive && (
-                    <p data-testid="payment-hint" className="text-xs text-muted-foreground">
-                      {isGroupSession || route === "waiting_for_payment" ? MC.noAutoPayment
-                        : route === "paid_from_prepayment" ? MC.coveredByPrepayment.replace("{amount}", priceStr)
-                        : route === "already_paid" ? MC.alreadyPaid
-                        : PP.left.replace("{n}", String(prepaidLeft))}
+                {isGroupSession && apt.status !== "cancelled" && (
+                  <div data-testid="group-expected" className="space-y-1">
+                    <p className="text-sm font-medium text-foreground">
+                      {MC.groupExpected.replace("{n}", String(groupLine.n)).replace("{total}", String(groupLine.total)).replace("{amount}", money(groupLine.amount))}
                     </p>
-                  )}
-                </div>
+                    <Button variant="link" size="sm" data-testid="review-attendance" className="h-auto p-0" onClick={() => setTab("attendance")}>
+                      {MC.reviewAttendance} <ChevronRight className="ml-0.5 h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                )}
 
-                {(canRegisterPayment || !isActive || isGroupSession) && (
+                {!isGroupSession && view.kind !== "no_charge" && (clientDebt > 0.001 || hasPrepayment || (prepaidMode && prepaidLeft > 0) || usedMethods.length > 0 || flexApplied || (apt as any).price_override_reason) && (
+                  <Collapsible open={detailsOpen} onOpenChange={setDetailsOpen} className="mt-3 border-t border-border pt-2">
+                    <CollapsibleTrigger asChild>
+                      <button type="button" data-testid="payment-details-toggle"
+                        className="flex w-full items-center justify-between rounded-md py-1 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                        {MC.details}
+                        <ChevronDown className={cn("h-4 w-4 transition-transform", detailsOpen && "rotate-180")} />
+                      </button>
+                    </CollapsibleTrigger>
+                    <CollapsibleContent className="space-y-2 pt-2 text-sm">
+                      {clientDebt > 0.001 && (
+                        <div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-muted-foreground">{MC.clientDebt}</span>
+                            <span data-testid="client-debt" className="font-semibold tabular-nums text-foreground">{money(clientDebt)}</span>
+                          </div>
+                          <p data-testid="client-debt-scope" className="text-xs text-muted-foreground">
+                            {debtForThis > 0.001 ? MC.debtIncludes.replace("{amount}", money(debtForThis)) : MC.debtExcludes}
+                          </p>
+                        </div>
+                      )}
+                      {hasPrepayment && (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-muted-foreground">{MC.creditAvailable}</span>
+                          <span data-testid="credit-available" className="font-medium tabular-nums text-foreground">
+                            {money(Number(clientCredit))}
+                            {sessionPrice > 0
+                              ? ` · ${t("prepayment.sessionsShort").replace(/\{\s*count\s*\}/g, String(Math.floor(Number(clientCredit) / sessionPrice)))}`
+                              : ""}
+                          </span>
+                        </div>
+                      )}
+                      {prepaidMode && prepaidLeft > 0 && (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-muted-foreground">{t("prepayment.balance")}</span>
+                          <span data-testid="prepaid-meetings-left" className="font-medium">{PP.left.replace("{n}", String(prepaidLeft))}</span>
+                        </div>
+                      )}
+                      {usedMethods.length > 0 && (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-muted-foreground">{MC.methodUsed}</span>
+                          <span data-testid="payment-method-used" className="font-medium text-right">{usedMethods.join(", ")}</span>
+                        </div>
+                      )}
+                      {flexApplied && (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-muted-foreground">{MC.standardPrice}</span>
+                          <span className="flex items-center gap-2">
+                            <span className="font-medium tabular-nums">{money(flexStandardPrice)}</span>
+                            {showsFlexibleLabel(flexStandardPrice, Number(apt.price)) && (
+                              <Badge variant="outline" className="text-[10px]">{t("flexPrice.applied")}</Badge>
+                            )}
+                          </span>
+                        </div>
+                      )}
+                      {(apt as any).price_override_reason && (
+                        <div className="flex items-start gap-2 rounded-md bg-muted/50 p-2">
+                          <Badge variant="outline" className="shrink-0 text-[10px]">{t("pricing.overridden")}</Badge>
+                          <p className="text-xs italic text-muted-foreground">{(apt as any).price_override_reason}</p>
+                        </div>
+                      )}
+                    </CollapsibleContent>
+                  </Collapsible>
+                )}
+
+                {(canRegisterPayment || showRecordFee || showEditPayment || (isActive && isGroupSession)) && (
                   <div className="mt-3 flex flex-wrap gap-2 border-t border-border pt-3">
                     {canRegisterPayment && (
                       <Button size="sm" variant={isActive ? "outline" : "default"} data-testid="register-payment" onClick={() => setRegisterOpen(true)}>
+                        <CreditCard className="h-3.5 w-3.5 mr-1.5" /> {MC.registerPayment}
+                      </Button>
+                    )}
+                    {showRecordFee && (
+                      <Button size="sm" data-testid="record-cancel-fee" onClick={() => { setFeeRecord(true); setPaymentEditOpen(true); }}>
                         <CreditCard className="h-3.5 w-3.5 mr-1.5" /> {MC.registerPayment}
                       </Button>
                     )}
@@ -954,8 +1008,8 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
                         <Users className="h-3.5 w-3.5 mr-1.5" /> {t("groups.participantBilling")}
                       </Button>
                     )}
-                    {!isActive && (
-                      <Button size="sm" variant="ghost" onClick={() => setPaymentEditOpen(true)}>
+                    {showEditPayment && (
+                      <Button size="sm" variant="ghost" data-testid="edit-payment" onClick={() => { setFeeRecord(false); setPaymentEditOpen(true); }}>
                         <Pencil className="h-3.5 w-3.5 mr-1.5" /> {MC.editPayment}
                       </Button>
                     )}
@@ -1125,8 +1179,13 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
               )}
 
               {/* Notes */}
-              {!isGroupSession && (
-                <section className="space-y-2">
+              {!isGroupSession && !notes && !notesOpen && (
+                <Button variant="outline" size="sm" data-testid="add-note" className="w-full justify-start rounded-xl" onClick={() => setNotesOpen(true)}>
+                  <FileText className="h-3.5 w-3.5 mr-1.5" /> {MC.addNote}
+                </Button>
+              )}
+              {!isGroupSession && (!!notes || notesOpen) && (
+                <section data-testid="notes-section" className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <div>
                       <h3 className="flex items-center gap-2 text-base font-semibold text-foreground">
@@ -1142,7 +1201,7 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
                           setNotesDialogMode("edit");
                           setNotesDialogOpen(true);
                         }}
-                        className="text-sm font-medium text-primary hover:underline"
+                        className="rounded-sm text-sm font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         {t("sd.addNotes")}
                       </button>
@@ -1152,6 +1211,8 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
                     value={notes}
                     onChange={(e) => { setNotes(e.target.value); setNotesDirty(true); }}
                     placeholder={t("session.notesPlaceholder")}
+                    autoFocus={notesOpen && !apt.notes}
+                    aria-label={MC.privateNotes}
                     className="min-h-[72px] rounded-xl bg-card"
                   />
                   {/* Outside the completion flow, notes need their own save action. */}
@@ -1711,6 +1772,8 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
         onOpenChange={setPaymentEditOpen}
         appointment={apt}
         use12h={use12h}
+        intent={feeRecord ? "record" : "edit"}
+        title={feeRecord ? `${MC.registerPayment} · ${MC.cancelFee}` : undefined}
       />
 
       <SessionNotesDialog
@@ -1737,7 +1800,7 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
               data-testid="cancel-kind-client"
               disabled={cancelAppointment.isPending}
               onClick={() => setCancelKind("client")}
-              className="w-full flex items-start gap-3 rounded-xl border border-border bg-card p-3 text-left transition-colors hover:bg-muted disabled:opacity-60"
+              className="w-full flex items-start gap-3 rounded-xl border border-border bg-card p-3 text-left transition-colors hover:bg-muted disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span className="mt-0.5 h-4 w-4 shrink-0 rounded-full border-2 border-muted-foreground/40" />
               <span className="min-w-0">
@@ -1750,7 +1813,7 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
               data-testid="cancel-kind-therapist"
               disabled={cancelAppointment.isPending}
               onClick={() => setCancelKind("therapist")}
-              className="w-full flex items-start gap-3 rounded-xl border border-border bg-card p-3 text-left transition-colors hover:bg-muted disabled:opacity-60"
+              className="w-full flex items-start gap-3 rounded-xl border border-border bg-card p-3 text-left transition-colors hover:bg-muted disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span className="mt-0.5 h-4 w-4 shrink-0 rounded-full border-2 border-muted-foreground/40" />
               <span className="min-w-0">
@@ -1764,7 +1827,7 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
               data-testid="cancel-kind-no-show"
               disabled={cancelAppointment.isPending}
               onClick={() => setCancelKind("no_show")}
-              className="w-full flex items-start gap-3 rounded-xl border border-border bg-card p-3 text-left transition-colors hover:bg-muted disabled:opacity-60"
+              className="w-full flex items-start gap-3 rounded-xl border border-border bg-card p-3 text-left transition-colors hover:bg-muted disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span className="mt-0.5 h-4 w-4 shrink-0 rounded-full border-2 border-muted-foreground/40" />
               <span className="min-w-0">
@@ -1798,7 +1861,7 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
               data-testid="cancel-charge"
               disabled={cancelAppointment.isPending}
               onClick={() => handleStatusChange(cancelRule.status, false, cancelRule.reason)}
-              className="w-full flex items-start gap-3 rounded-xl border border-border bg-card p-3 text-left transition-colors hover:bg-muted disabled:opacity-60"
+              className="w-full flex items-start gap-3 rounded-xl border border-border bg-card p-3 text-left transition-colors hover:bg-muted disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span className="mt-0.5 h-4 w-4 shrink-0 rounded-full border-2 border-muted-foreground/40" />
               <span className="min-w-0">
@@ -1811,7 +1874,7 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
               data-testid="cancel-no-charge"
               disabled={cancelAppointment.isPending}
               onClick={() => handleStatusChange(cancelRule.status, true, cancelRule.reason)}
-              className="w-full flex items-start gap-3 rounded-xl border border-border bg-card p-3 text-left transition-colors hover:bg-muted disabled:opacity-60"
+              className="w-full flex items-start gap-3 rounded-xl border border-border bg-card p-3 text-left transition-colors hover:bg-muted disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span className="mt-0.5 h-4 w-4 shrink-0 rounded-full border-2 border-muted-foreground/40" />
               <span className="min-w-0">

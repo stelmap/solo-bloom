@@ -15,6 +15,9 @@ import { useToast } from "@/hooks/use-toast";
 import { useCorrectPayment } from "@/hooks/useData";
 import { formatScheduledTime } from "@/lib/timeFormat";
 import { describeError } from "@/lib/errorMessages";
+import { PaymentMethodPicker } from "@/components/payments/PaymentMethodPicker";
+import { useDefaultPaymentMethodCode } from "@/hooks/usePaymentMethods";
+
 
 interface PaymentEditDialogProps {
   open: boolean;
@@ -22,9 +25,14 @@ interface PaymentEditDialogProps {
   appointment: any;
   use12h?: boolean;
   onSaved?: () => void;
+  /** "record": opened to register money for a charge nobody has paid yet, so "paid" is preselected and the method is chosen. */
+  intent?: "edit" | "record";
+  title?: string;
 }
 
-export function PaymentEditDialog({ open, onOpenChange, appointment: apt, use12h = false, onSaved }: PaymentEditDialogProps) {
+export function PaymentEditDialog({ open, onOpenChange, appointment: apt, use12h = false, onSaved, intent = "edit", title }: PaymentEditDialogProps) {
+  const defaultMethod = useDefaultPaymentMethodCode();
+  const recording = intent === "record";
   const { t } = useLanguage();
   const { symbol: cs } = useCurrency();
   const dateLocale = useDateLocale();
@@ -42,13 +50,13 @@ export function PaymentEditDialog({ open, onOpenChange, appointment: apt, use12h
   useEffect(() => {
     if (!apt || !open) return;
     const paid = apt.payment_status === "paid_now" || apt.payment_status === "paid_in_advance";
-    setStatus(paid ? "paid" : "unpaid");
+    setStatus(paid || recording ? "paid" : "unpaid");
     const incomeRow = (apt as any).income?.[0];
     const existingDate = incomeRow?.date || today;
     setPaymentDate(existingDate);
-    setPaymentMethod(incomeRow?.payment_method || "cash");
+    setPaymentMethod(incomeRow?.payment_method || (recording ? defaultMethod : "cash"));
     setComment("");
-  }, [apt?.id, open]);
+  }, [apt?.id, open, recording]);
 
   if (!apt) return null;
 
@@ -98,7 +106,7 @@ export function PaymentEditDialog({ open, onOpenChange, appointment: apt, use12h
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>{t("paymentEdit.title")}</DialogTitle>
+          <DialogTitle>{title ?? t("paymentEdit.title")}</DialogTitle>
         </DialogHeader>
 
         {/* Read-only context */}
@@ -116,7 +124,7 @@ export function PaymentEditDialog({ open, onOpenChange, appointment: apt, use12h
 
         {/* Editable */}
         <div className="space-y-4">
-          <div className="space-y-2">
+          <div className={recording ? "hidden" : "space-y-2"}>
             <Label>{t("paymentEdit.paymentStatus")} *</Label>
             <Select value={status} onValueChange={(v) => setStatus(v as "paid" | "unpaid")}>
               <SelectTrigger><SelectValue /></SelectTrigger>
@@ -134,10 +142,11 @@ export function PaymentEditDialog({ open, onOpenChange, appointment: apt, use12h
                 onDateChange={setPaymentDate}
                 label={t("paymentEdit.paymentDate") + " *"}
               />
+              {recording && <PaymentMethodPicker value={paymentMethod} onChange={setPaymentMethod} />}
             </>
           )}
 
-          <div className="space-y-2">
+          <div className={recording ? "hidden" : "space-y-2"}>
             <Label>{t("paymentEdit.comment")}</Label>
             <Textarea
               placeholder={t("paymentEdit.commentPlaceholder")}
@@ -153,7 +162,7 @@ export function PaymentEditDialog({ open, onOpenChange, appointment: apt, use12h
             {t("common.cancel")}
           </Button>
           <Button onClick={handleSave} disabled={correct.isPending}>
-            {correct.isPending ? t("calendar.saving") : t("paymentEdit.save")}
+            {correct.isPending ? t("calendar.saving") : recording ? t("common.save") : t("paymentEdit.save")}
           </Button>
         </div>
       </DialogContent>

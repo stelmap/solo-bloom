@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { completionRoute, meetingPaymentSummary, meetingCardCopy, MEETING_CARD_LANGS, cancellationRule, cancelReasonLabel, DEFAULT_CANCELLATION_NOTICE_HOURS } from "@/lib/meetingCard";
+import { completionRoute, meetingPaymentSummary, sessionPaymentView, meetingCardCopy, MEETING_CARD_LANGS, cancellationRule, cancelReasonLabel, DEFAULT_CANCELLATION_NOTICE_HOURS } from "@/lib/meetingCard";
 
 const base = { isGroup: false, prepaidSessionsMode: false, prepaidSessionsLeft: 0, price: 80, alreadyAllocated: 0, creditBalance: 0 };
 
@@ -103,5 +103,53 @@ describe("Cancellation policy", () => {
       }
       expect(cancelReasonLabel("client_archived", c)).toBe("client_archived");
     }
+  });
+});
+
+describe("Payment line of the card (CAL-UX-02B)", () => {
+  const v = (o: Partial<Parameters<typeof sessionPaymentView>[0]>) =>
+    sessionPaymentView({ status: "completed", paymentStatus: "waiting_for_payment", price: 80, allocated: 0, creditBalance: 0, route: "waiting_for_payment", ...o });
+  it("partially paid 80 meeting: 50 due for this meeting, 30 paid", () => {
+    expect(v({ paymentStatus: "partially_paid", allocated: 30 })).toMatchObject({ kind: "partial", due: 50, paid: 30 });
+  });
+  it("a scheduled meeting is never shown as due", () => {
+    for (const status of ["scheduled", "confirmed", "reminder_sent"]) {
+      const r = v({ status, paymentStatus: "unpaid" });
+      expect(r.kind).toBe("scheduled_price");
+      expect(r.due).toBe(0);
+    }
+  });
+  it("available prepayment of 200 covers 80 and leaves 120", () => {
+    expect(v({ status: "scheduled", paymentStatus: "unpaid", creditBalance: 200, route: "paid_from_prepayment" }))
+      .toMatchObject({ kind: "scheduled_credit_full", fromCredit: 80, creditAfter: 120, paid: 0, due: 0 });
+  });
+  it("money already linked to the meeting is covered, with no second deduction", () => {
+    const r = v({ status: "scheduled", paymentStatus: "paid_in_advance", allocated: 80, creditBalance: 200, route: "already_paid" });
+    expect(r).toMatchObject({ kind: "scheduled_allocated", paid: 80, due: 0, fromCredit: 0 });
+  });
+  it("partial prepayment shows only what it covers and what stays to pay", () => {
+    expect(v({ status: "scheduled", paymentStatus: "unpaid", creditBalance: 30 }))
+      .toMatchObject({ kind: "scheduled_credit_partial", fromCredit: 30, due: 50 });
+  });
+  it("a charged cancellation is a cancellation fee, not a completed meeting", () => {
+    expect(v({ status: "cancelled" })).toMatchObject({ kind: "cancel_fee_due", due: 80, paid: 0 });
+    expect(v({ status: "no-show", paymentStatus: "paid_now" })).toMatchObject({ kind: "cancel_fee_paid", due: 0, paid: 80 });
+  });
+  it("an uncharged cancellation shows no debt", () => {
+    expect(v({ status: "cancelled", paymentStatus: "not_applicable" })).toMatchObject({ kind: "no_charge", due: 0, paid: 0 });
+  });
+  it("completed and paid from the prepayment is not charged again", () => {
+    expect(v({ paymentStatus: "paid_from_prepayment" })).toMatchObject({ kind: "paid_prepayment", due: 0, paid: 80 });
+    expect(v({})).toMatchObject({ kind: "due", due: 80 });
+  });
+  it("Ukrainian wording asked by the owner", () => {
+    const c = meetingCardCopy("uk");
+    expect(c.tabSession).toBe("Сесія");
+    expect(c.completeMeeting).toBe("Завершити сесію");
+    expect(c.dueThis).toBe("До оплати за цю сесію");
+    expect(c.registerPayment).toBe("Записати оплату");
+    expect(c.cancelFee).toBe("Плата за скасування");
+    expect(c.completedAwaiting.replace("{amount}", "€80")).toBe("Сесію завершено. Очікується оплата €80");
+    expect(c.creditWillCover.replace("{amount}", "€80").replace("{left}", "€120")).toBe("€80 буде списано з передоплати · залишиться €120");
   });
 });

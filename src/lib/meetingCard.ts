@@ -58,6 +58,45 @@ export function meetingPaymentSummary(i: {
   return { price, paid, outstanding: outstanding <= EPS ? 0 : outstanding, state };
 }
 
+export type PaymentLeadKind =
+  | "no_charge"                  // nothing is due (uncharged cancellation or free meeting)
+  | "scheduled_price"            // not closed yet: the price, not a debt
+  | "scheduled_allocated"        // not closed yet: money already linked to this meeting
+  | "scheduled_credit_full"      // not closed yet: available prepayment will cover the price
+  | "scheduled_credit_partial"   // not closed yet: available prepayment will cover a part
+  | "scheduled_prepaid_session"  // not closed yet: one prepaid meeting will be deducted
+  | "due" | "partial" | "paid" | "paid_prepayment"
+  | "cancel_fee_due" | "cancel_fee_partial" | "cancel_fee_paid";
+
+/**
+ * What the card says about money for this meeting. Display only: it mirrors the
+ * existing completion rules (completionRoute, credit consumed on completion)
+ * and never decides an allocation. A meeting that is not closed is never "due".
+ */
+export function sessionPaymentView(i: {
+  status?: string | null; paymentStatus?: string | null; price: number; allocated: number;
+  creditBalance: number; route: CompletionRoute;
+}): { kind: PaymentLeadKind; price: number; paid: number; due: number; fromCredit: number; creditAfter: number } {
+  const pay = meetingPaymentSummary({ status: i.status, paymentStatus: i.paymentStatus, price: i.price, allocated: i.allocated });
+  const base = { price: pay.price, paid: pay.paid, due: pay.outstanding, fromCredit: 0, creditAfter: Math.max(Number(i.creditBalance || 0), 0) };
+  if (pay.state === "none") return { ...base, kind: "no_charge" };
+  if (i.status === "cancelled" || i.status === "no-show") {
+    return { ...base, kind: pay.state === "paid" ? "cancel_fee_paid" : pay.state === "partial" ? "cancel_fee_partial" : "cancel_fee_due" };
+  }
+  if (isActiveMeeting(i.status)) {
+    if (i.route === "prepaid_session") return { ...base, kind: "scheduled_prepaid_session" };
+    if (i.route === "already_paid" || pay.state === "paid") return { ...base, paid: pay.price, due: 0, kind: "scheduled_allocated" };
+    // Money linked to a meeting that is not closed is still part of the prepayment balance.
+    const credit = Math.max(Number(i.creditBalance || 0), Number(i.allocated || 0), 0);
+    const cover = Math.min(credit, pay.price);
+    if (cover + EPS >= pay.price) return { ...base, paid: 0, due: 0, fromCredit: pay.price, creditAfter: Math.max(credit - pay.price, 0), kind: "scheduled_credit_full" };
+    if (cover > EPS) return { ...base, paid: 0, due: pay.price - cover, fromCredit: cover, creditAfter: 0, kind: "scheduled_credit_partial" };
+    return { ...base, paid: 0, due: 0, kind: "scheduled_price" };
+  }
+  if (pay.state === "paid") return { ...base, kind: String(i.paymentStatus) === "paid_from_prepayment" ? "paid_prepayment" : "paid" };
+  return { ...base, kind: pay.state === "partial" ? "partial" : "due" };
+}
+
 /** Free-cancellation notice used until the practice can store its own value (needs a database field). */
 export const DEFAULT_CANCELLATION_NOTICE_HOURS = 24;
 
@@ -112,7 +151,7 @@ const EN = {
   coveredByPrepayment: "Covered by the prepayment balance: {amount} will be deducted on completion.",
   alreadyPaid: "This meeting is already paid in advance.",
   remove: "Delete meeting",
-  tabSession: "Meeting & payment",
+  tabSession: "Meeting",
   tabAppointment: "Appointment",
   tabAttendance: "Attendance",
   clientDebt: "Client's total debt",
@@ -143,31 +182,31 @@ const EN = {
   reasonClientLate: "Late cancellation by client",
   reasonNoShow: "No-show",
 };
-export type MeetingCardCopy = typeof EN;
+type BaseCopy = typeof EN;
 
-const C: Record<string, MeetingCardCopy> = {
+const C: Record<string, BaseCopy> = {
   en: EN,
   uk: {
-    meeting: "Зустріч",
+    meeting: "Сесія",
     payment: "Оплата",
-    completeMeeting: "Завершити зустріч",
-    completedTitle: "Зустріч завершено",
+    completeMeeting: "Завершити сесію",
+    completedTitle: "Сесію завершено",
     completedExpected: "Оплату не записано. До сплати: {amount}.",
     editReschedule: "Змінити або перенести",
     reopen: "Відкрити знову",
-    reopened: "Зустріч відкрито знову",
-    reopenTitle: "Відкрити зустріч знову?",
-    reopenDesc: "Зустріч повернеться до статусу «Заплановано», а записані для неї оплати буде видалено.",
-    registerPayment: "Зареєструвати оплату",
-    editPayment: "Змінити оплату",
+    reopened: "Сесію відкрито знову",
+    reopenTitle: "Відкрити сесію знову?",
+    reopenDesc: "Сесія повернеться до статусу «Заплановано», а записані для неї оплати буде видалено.",
+    registerPayment: "Записати оплату",
+    editPayment: "Редагувати оплату",
     paid: "Сплачено",
     outstanding: "До сплати",
     standardPrice: "Стандартна ціна",
-    noAutoPayment: "Завершення зустрічі не записує оплату. Зареєструйте її окремо, коли отримаєте.",
+    noAutoPayment: "Завершення сесії не записує оплату. Зареєструйте її окремо, коли отримаєте.",
     coveredByPrepayment: "Покривається передоплатою: {amount} буде списано після завершення.",
-    alreadyPaid: "Цю зустріч уже оплачено наперед.",
-    remove: "Видалити зустріч",
-    tabSession: "Зустріч і оплата",
+    alreadyPaid: "Цю сесію вже оплачено наперед.",
+    remove: "Видалити сесію",
+    tabSession: "Сесія",
     tabAppointment: "Запис",
     tabAttendance: "Відвідування",
     clientDebt: "Загальний борг клієнта",
@@ -180,7 +219,7 @@ const C: Record<string, MeetingCardCopy> = {
     sourceManual: "Додано вручну",
     recurrence: "Повторення",
     cancelPolicy: "Безкоштовне скасування",
-    cancelPolicyValue: "не пізніше ніж за {hours} год до зустрічі",
+    cancelPolicyValue: "не пізніше ніж за {hours} год до сесії",
     clientEmail: "Email клієнта",
     noEmail: "Не вказано",
     markAllPresent: "Позначити всіх присутніми",
@@ -189,7 +228,7 @@ const C: Record<string, MeetingCardCopy> = {
     cancelByTherapist: "Скасовую я",
     cancelNoShow: "Клієнт не прийшов",
     cancelEarly: "Скасовано вчасно (за {hours} год або раніше): без оплати.",
-    cancelLate: "Пізнє скасування (менш ніж за {hours} год до зустрічі). Стягнути оплату з клієнта?",
+    cancelLate: "Пізнє скасування (менш ніж за {hours} год до сесії). Стягнути оплату з клієнта?",
     cancelTherapistNote: "Скасовано вами: клієнт не платить.",
     noShowAsk: "Клієнт не прийшов. Стягнути оплату з клієнта?",
     confirmCancel: "Скасувати без оплати",
@@ -218,7 +257,7 @@ const C: Record<string, MeetingCardCopy> = {
     coveredByPrepayment: "Покрывается предоплатой: {amount} будет списано при завершении.",
     alreadyPaid: "Эта встреча уже оплачена заранее.",
     remove: "Удалить встречу",
-    tabSession: "Встреча и оплата",
+    tabSession: "Встреча",
     tabAppointment: "Запись",
     tabAttendance: "Посещение",
     clientDebt: "Общий долг клиента",
@@ -269,7 +308,7 @@ const C: Record<string, MeetingCardCopy> = {
     coveredByPrepayment: "Pokryte z przedpłaty: {amount} zostanie pobrane po zakończeniu.",
     alreadyPaid: "To spotkanie jest już opłacone z góry.",
     remove: "Usuń spotkanie",
-    tabSession: "Spotkanie i płatność",
+    tabSession: "Spotkanie",
     tabAppointment: "Wizyta",
     tabAttendance: "Obecność",
     clientDebt: "Łączne zadłużenie klienta",
@@ -320,7 +359,7 @@ const C: Record<string, MeetingCardCopy> = {
     coveredByPrepayment: "Couvert par le prépaiement : {amount} sera déduit à la clôture.",
     alreadyPaid: "Ce rendez-vous est déjà payé d'avance.",
     remove: "Supprimer le rendez-vous",
-    tabSession: "Rendez-vous et paiement",
+    tabSession: "Rendez-vous",
     tabAppointment: "Détails",
     tabAttendance: "Présence",
     clientDebt: "Dette totale du client",
@@ -371,7 +410,7 @@ const C: Record<string, MeetingCardCopy> = {
     coveredByPrepayment: "Durch Vorauszahlung gedeckt: {amount} wird beim Abschluss abgezogen.",
     alreadyPaid: "Dieser Termin ist bereits im Voraus bezahlt.",
     remove: "Termin löschen",
-    tabSession: "Termin & Zahlung",
+    tabSession: "Termin",
     tabAppointment: "Details",
     tabAttendance: "Anwesenheit",
     clientDebt: "Gesamtschuld des Klienten",
@@ -405,4 +444,190 @@ const C: Record<string, MeetingCardCopy> = {
 };
 
 export const MEETING_CARD_LANGS = Object.keys(C);
-export const meetingCardCopy = (lang: string): MeetingCardCopy => C[lang] ?? EN;
+
+/** Wording for the payment line, completion result, notes and group summary of the card. */
+const EN_B = {
+  dueThis: "Due for this meeting",
+  priceThis: "Price of this meeting",
+  notDueYet: "Payment becomes due once the meeting is completed.",
+  creditWillCover: "{amount} will be deducted from the prepayment · {left} will remain",
+  creditPartial: "{amount} will be deducted from the prepayment · {due} will remain to pay",
+  noSecondDebit: "Already covered. Nothing more will be deducted.",
+  paidFromPrepayment: "Paid from the prepayment",
+  creditAvailable: "Available prepayment",
+  cancelFee: "Cancellation fee",
+  noCharge: "No payment due",
+  noChargeCancelled: "Cancelled without charge. Nothing is due.",
+  completedAwaiting: "Meeting completed. Payment of {amount} is expected.",
+  completedCovered: "Meeting completed. Nothing more to pay.",
+  details: "Payment details",
+  debtIncludes: "includes this meeting ({amount})",
+  debtExcludes: "does not include this meeting",
+  addNote: "Add a note",
+  groupExpected: "{n} of {total} participants to pay · {amount} expected",
+  reviewAttendance: "Review attendance",
+  badgeCreditCovers: "Prepayment will cover",
+  badgeNotPaidYet: "Not paid yet",
+  appliesToThis: "Applied to this meeting",
+  remainsDue: "{amount} will remain to pay",
+  excessToPrepayment: "{amount} above the amount due becomes a prepayment",
+  allocateOther: "Split across other meetings",
+  saveFailed: "The payment was not saved. Nothing was recorded; please try again.",
+  amount: "Amount",
+  paymentDate: "Payment date",
+};
+const B: Record<string, typeof EN_B> = {
+  en: EN_B,
+  uk: {
+    dueThis: "До оплати за цю сесію",
+    priceThis: "Вартість цієї сесії",
+    notDueYet: "Оплата очікуватиметься після завершення сесії.",
+    creditWillCover: "{amount} буде списано з передоплати · залишиться {left}",
+    creditPartial: "{amount} буде списано з передоплати · до оплати залишиться {due}",
+    noSecondDebit: "Уже покрито. Повторного списання не буде.",
+    paidFromPrepayment: "Сплачено з передоплати",
+    creditAvailable: "Доступна передоплата",
+    cancelFee: "Плата за скасування",
+    noCharge: "Оплата не потрібна",
+    noChargeCancelled: "Скасовано без оплати. Нічого не нараховано.",
+    completedAwaiting: "Сесію завершено. Очікується оплата {amount}",
+    completedCovered: "Сесію завершено. Доплата не потрібна.",
+    details: "Деталі оплати",
+    debtIncludes: "включає цю сесію ({amount})",
+    debtExcludes: "не включає цю сесію",
+    addNote: "Додати нотатку",
+    groupExpected: "{n} з {total} учасників до оплати · очікується {amount}",
+    reviewAttendance: "Перевірити відвідування",
+    badgeCreditCovers: "Покриє передоплата",
+    badgeNotPaidYet: "Ще не оплачено",
+    appliesToThis: "Зараховується до цієї сесії",
+    remainsDue: "До оплати залишиться {amount}",
+    excessToPrepayment: "{amount} понад суму до оплати стане передоплатою",
+    allocateOther: "Розподілити на інші сесії",
+    saveFailed: "Оплату не збережено. Нічого не записано, спробуйте ще раз.",
+    amount: "Сума",
+    paymentDate: "Дата оплати",
+  },
+  ru: {
+    dueThis: "К оплате за эту встречу",
+    priceThis: "Стоимость этой встречи",
+    notDueYet: "Оплата будет ожидаться после завершения встречи.",
+    creditWillCover: "{amount} будет списано с предоплаты · останется {left}",
+    creditPartial: "{amount} будет списано с предоплаты · к оплате останется {due}",
+    noSecondDebit: "Уже покрыто. Повторного списания не будет.",
+    paidFromPrepayment: "Оплачено из предоплаты",
+    creditAvailable: "Доступная предоплата",
+    cancelFee: "Плата за отмену",
+    noCharge: "Оплата не требуется",
+    noChargeCancelled: "Отменено без оплаты. Ничего не начислено.",
+    completedAwaiting: "Встреча завершена. Ожидается оплата {amount}",
+    completedCovered: "Встреча завершена. Доплата не требуется.",
+    details: "Детали оплаты",
+    debtIncludes: "включает эту встречу ({amount})",
+    debtExcludes: "не включает эту встречу",
+    addNote: "Добавить заметку",
+    groupExpected: "{n} из {total} участников к оплате · ожидается {amount}",
+    reviewAttendance: "Проверить посещение",
+    badgeCreditCovers: "Покроет предоплата",
+    badgeNotPaidYet: "Ещё не оплачено",
+    appliesToThis: "Зачисляется на эту встречу",
+    remainsDue: "К оплате останется {amount}",
+    excessToPrepayment: "{amount} сверх суммы к оплате станет предоплатой",
+    allocateOther: "Распределить на другие встречи",
+    saveFailed: "Оплата не сохранена. Ничего не записано, попробуйте ещё раз.",
+    amount: "Сумма",
+    paymentDate: "Дата оплаты",
+  },
+  pl: {
+    dueThis: "Do zapłaty za to spotkanie",
+    priceThis: "Cena tego spotkania",
+    notDueYet: "Płatność będzie oczekiwana po zakończeniu spotkania.",
+    creditWillCover: "{amount} zostanie pobrane z przedpłaty · pozostanie {left}",
+    creditPartial: "{amount} zostanie pobrane z przedpłaty · do zapłaty pozostanie {due}",
+    noSecondDebit: "Już pokryte. Nic więcej nie zostanie pobrane.",
+    paidFromPrepayment: "Zapłacono z przedpłaty",
+    creditAvailable: "Dostępna przedpłata",
+    cancelFee: "Opłata za odwołanie",
+    noCharge: "Płatność nie jest wymagana",
+    noChargeCancelled: "Odwołano bez opłaty. Nic nie naliczono.",
+    completedAwaiting: "Spotkanie zakończone. Oczekiwana płatność: {amount}",
+    completedCovered: "Spotkanie zakończone. Dopłata nie jest potrzebna.",
+    details: "Szczegóły płatności",
+    debtIncludes: "obejmuje to spotkanie ({amount})",
+    debtExcludes: "nie obejmuje tego spotkania",
+    addNote: "Dodaj notatkę",
+    groupExpected: "{n} z {total} uczestników do zapłaty · oczekiwane {amount}",
+    reviewAttendance: "Sprawdź obecność",
+    badgeCreditCovers: "Pokryje przedpłata",
+    badgeNotPaidYet: "Jeszcze nie zapłacono",
+    appliesToThis: "Zaliczane na to spotkanie",
+    remainsDue: "Do zapłaty pozostanie {amount}",
+    excessToPrepayment: "{amount} ponad kwotę do zapłaty stanie się przedpłatą",
+    allocateOther: "Rozdziel na inne spotkania",
+    saveFailed: "Płatność nie została zapisana. Nic nie zapisano, spróbuj ponownie.",
+    amount: "Kwota",
+    paymentDate: "Data płatności",
+  },
+  fr: {
+    dueThis: "À payer pour ce rendez-vous",
+    priceThis: "Prix de ce rendez-vous",
+    notDueYet: "Le paiement sera attendu une fois le rendez-vous terminé.",
+    creditWillCover: "{amount} seront déduits du prépaiement · il restera {left}",
+    creditPartial: "{amount} seront déduits du prépaiement · il restera {due} à payer",
+    noSecondDebit: "Déjà couvert. Rien d'autre ne sera déduit.",
+    paidFromPrepayment: "Payé par le prépaiement",
+    creditAvailable: "Prépaiement disponible",
+    cancelFee: "Frais d'annulation",
+    noCharge: "Aucun paiement dû",
+    noChargeCancelled: "Annulé sans frais. Rien n'est dû.",
+    completedAwaiting: "Rendez-vous terminé. Paiement attendu : {amount}",
+    completedCovered: "Rendez-vous terminé. Rien d'autre à payer.",
+    details: "Détails du paiement",
+    debtIncludes: "inclut ce rendez-vous ({amount})",
+    debtExcludes: "n'inclut pas ce rendez-vous",
+    addNote: "Ajouter une note",
+    groupExpected: "{n} participants sur {total} à payer · {amount} attendus",
+    reviewAttendance: "Vérifier la présence",
+    badgeCreditCovers: "Couvert par le prépaiement",
+    badgeNotPaidYet: "Pas encore payé",
+    appliesToThis: "Affecté à ce rendez-vous",
+    remainsDue: "Il restera {amount} à payer",
+    excessToPrepayment: "{amount} au-delà du montant dû deviennent un prépaiement",
+    allocateOther: "Répartir sur d'autres rendez-vous",
+    saveFailed: "Le paiement n'a pas été enregistré. Rien n'a été écrit, veuillez réessayer.",
+    amount: "Montant",
+    paymentDate: "Date du paiement",
+  },
+  de: {
+    dueThis: "Offen für diesen Termin",
+    priceThis: "Preis dieses Termins",
+    notDueYet: "Die Zahlung wird nach Abschluss des Termins erwartet.",
+    creditWillCover: "{amount} werden von der Vorauszahlung abgezogen · es bleiben {left}",
+    creditPartial: "{amount} werden von der Vorauszahlung abgezogen · offen bleiben {due}",
+    noSecondDebit: "Bereits gedeckt. Es wird nichts weiter abgezogen.",
+    paidFromPrepayment: "Aus Vorauszahlung bezahlt",
+    creditAvailable: "Verfügbare Vorauszahlung",
+    cancelFee: "Ausfallgebühr",
+    noCharge: "Keine Zahlung fällig",
+    noChargeCancelled: "Ohne Gebühr abgesagt. Es ist nichts fällig.",
+    completedAwaiting: "Termin abgeschlossen. Erwartete Zahlung: {amount}",
+    completedCovered: "Termin abgeschlossen. Nichts weiter zu zahlen.",
+    details: "Zahlungsdetails",
+    debtIncludes: "enthält diesen Termin ({amount})",
+    debtExcludes: "enthält diesen Termin nicht",
+    addNote: "Notiz hinzufügen",
+    groupExpected: "{n} von {total} Teilnehmenden zahlungspflichtig · {amount} erwartet",
+    reviewAttendance: "Anwesenheit prüfen",
+    badgeCreditCovers: "Vorauszahlung deckt",
+    badgeNotPaidYet: "Noch nicht bezahlt",
+    appliesToThis: "Wird diesem Termin zugeordnet",
+    remainsDue: "Offen bleiben {amount}",
+    excessToPrepayment: "{amount} über dem offenen Betrag werden zur Vorauszahlung",
+    allocateOther: "Auf andere Termine aufteilen",
+    saveFailed: "Die Zahlung wurde nicht gespeichert. Es wurde nichts erfasst, bitte erneut versuchen.",
+    amount: "Betrag",
+    paymentDate: "Zahlungsdatum",
+  },
+};
+export type MeetingCardCopy = BaseCopy & typeof EN_B;
+export const meetingCardCopy = (lang: string): MeetingCardCopy => ({ ...(C[lang] ?? EN), ...(B[lang] ?? EN_B) });
