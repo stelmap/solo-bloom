@@ -3687,6 +3687,40 @@ export type Database = {
         }
         Relationships: []
       }
+      public_page_events: {
+        Row: {
+          created_at: string
+          event_type: string
+          id: string
+          occurred_on: string
+          origin: string
+          user_id: string
+          views: number
+          visitor_hash: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          event_type: string
+          id?: string
+          occurred_on?: string
+          origin: string
+          user_id: string
+          views?: number
+          visitor_hash: string
+        }
+        Update: {
+          created_at?: string
+          event_type?: string
+          id?: string
+          occurred_on?: string
+          origin?: string
+          user_id?: string
+          views?: number
+          visitor_hash?: string
+        }
+        Relationships: []
+      }
       recurring_rules: {
         Row: {
           client_id: string
@@ -4181,6 +4215,7 @@ export type Database = {
           last_name: string | null
           link_id: string | null
           match_hint: Json | null
+          origin: string | null
           phone: string | null
           requested_slot_at: string
           status: string
@@ -4205,6 +4240,7 @@ export type Database = {
           last_name?: string | null
           link_id?: string | null
           match_hint?: Json | null
+          origin?: string | null
           phone?: string | null
           requested_slot_at: string
           status?: string
@@ -4228,6 +4264,7 @@ export type Database = {
           last_name?: string | null
           link_id?: string | null
           match_hint?: Json | null
+          origin?: string | null
           phone?: string | null
           requested_slot_at?: string
           status?: string
@@ -5786,6 +5823,16 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: Json
       }
+      get_my_public_page_stats: {
+        Args: { p_from: string; p_to: string }
+        Returns: {
+          event_type: string
+          first_day: string
+          origin: string
+          views: number
+          visitors: number
+        }[]
+      }
       get_my_referral_code: {
         Args: Record<PropertyKey, never>
         Returns: string
@@ -5973,6 +6020,19 @@ export type Database = {
           published_at: string
           slug: string
         }[]
+      }
+      public_record_page_event: {
+        Args: {
+          p_event: string
+          p_key: string
+          p_origin: string
+          p_visitor: string
+        }
+        Returns: undefined
+      }
+      public_set_booking_origin: {
+        Args: { p_origin: string; p_request_id: string }
+        Returns: undefined
       }
       public_submit_group_registration: {
         Args: {

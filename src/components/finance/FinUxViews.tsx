@@ -118,17 +118,17 @@ export function Coverage({ f, t, onAddExpenses }: { f: MonthFigures; t: T; onAdd
 /* ── Compact pieces for the forecast and costs screens (FIN-UX-02) ── */
 const pctOf = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : 0);
 const STRIPES = "repeating-linear-gradient(135deg, hsl(var(--primary) / 0.55) 0 6px, hsl(var(--primary) / 0.22) 6px 12px)";
-export const panel = "rounded-xl border border-border bg-card p-3.5 sm:p-4 shadow-sm";
+const panel = "rounded-xl border border-border bg-card p-3.5 sm:p-4 shadow-sm";
 
-export function Tag({ kind, t }: { kind: "actual" | "forecast" | "mixed"; t: T }) {
+function Tag({ kind, t }: { kind: "actual" | "forecast"; t: T }) {
   return (
-    <span className={cn("rounded-full px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide", kind === "actual" ? "bg-foreground/10 text-foreground" : kind === "mixed" ? "bg-primary/10 text-primary" : "border border-dashed border-primary/60 text-primary")} data-kind={kind}>
-      {t(kind === "actual" ? "tagActual" : kind === "mixed" ? "tagMixed" : "tagForecast")}
+    <span className={cn("rounded-full px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide", kind === "actual" ? "bg-foreground/10 text-foreground" : "border border-dashed border-primary/60 text-primary")} data-kind={kind}>
+      {t(kind === "actual" ? "tagActual" : "tagForecast")}
     </span>
   );
 }
 
-export function Stat({ label, value, sub, tag, t, tone, testId, valueTestId }: { label: string; value: string; sub?: string; tag?: "actual" | "forecast"; t: T; tone?: "good" | "bad"; testId?: string; valueTestId?: string }) {
+function Stat({ label, value, sub, tag, t, tone, testId, valueTestId }: { label: string; value: string; sub?: string; tag?: "actual" | "forecast"; t: T; tone?: "good" | "bad"; testId?: string; valueTestId?: string }) {
   return (
     <div className={cn(panel, "min-w-0")} data-testid={testId}>
       <div className="flex items-start justify-between gap-2"><p className="text-xs font-medium text-muted-foreground">{label}</p>{tag && <Tag kind={tag} t={t} />}</div>
@@ -272,6 +272,18 @@ export function Costs({ f, t, groupMeetings, catLabel }: { f: MonthFigures; t: T
   );
 }
 
+
+/** Plain-language legend under a chart: what each axis and line is, how to read it, and its limits. */
+export function ChartHelp({ title, rows }: { title: string; rows: Array<[string, string]> }) {
+  return (
+    <div className="rounded-lg bg-muted/50 p-3" data-testid="chart-help">
+      <p className="text-xs font-semibold text-foreground">{title}</p>
+      <dl className="mt-1.5 space-y-1.5 text-xs leading-relaxed">
+        {rows.map(([k, v]) => <div key={k}><dt className="inline font-medium text-foreground">{k}: </dt><dd className="inline text-muted-foreground">{v}</dd></div>)}
+      </dl>
+    </div>
+  );
+}
 
 export function DrillDialog({ drill, onClose, t }: { drill: Drill | null; onClose: () => void; t: T }) {
   return (

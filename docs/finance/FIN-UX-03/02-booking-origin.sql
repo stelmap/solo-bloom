@@ -1,4 +1,4 @@
--- FIN-UX-03 · step 2 · profile page versus direct link for booking requests.  NOT APPLIED.
+-- FIN-UX-03 · step 2 · profile page versus direct link for booking requests.  APPLIED 16 Dec 2026 as drizzle/migrations/0047_booking_request_origin.sql (this file is the reviewed copy with notes and rollback).
 -- Change from the plan of 16 Dec: the live booking function public_create_booking is NOT touched.
 -- Adding a parameter to it would mean dropping and recreating the function every booking depends on;
 -- instead the booking page reports the origin right after a successful request through a small

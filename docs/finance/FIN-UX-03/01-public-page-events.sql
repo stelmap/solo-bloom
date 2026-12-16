@@ -1,4 +1,4 @@
--- FIN-UX-03 · step 1 · visits and "Book" clicks on the public page.  NOT APPLIED.
+-- FIN-UX-03 · step 1 · visits and "Book" clicks on the public page.  APPLIED 16 Dec 2026 as drizzle/migrations/0046_public_page_events.sql (this file is the reviewed copy with notes and rollback).
 -- Adds one table and two functions. Changes no existing table, function or policy.
 -- Reviewed against the plan of 16 Dec (docs/finance/FIN-UX-01-public-page-tracking-plan.md); differences:
 --   * sha256() built into Postgres instead of digest(): pgcrypto is not on the function's search_path.

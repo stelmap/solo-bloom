@@ -300,3 +300,8 @@ Implementation delegated to the separate “Real interactive product experience�
 - Waiting on owner: decisions D1–D10 in the specification and approval of the mockups; nothing is wired to the live finance pages, client forms or tracking yet.
 - After approval: remove the mockup route once the real screens replace it.
 
+
+## FIN-UX-03 scope correction (16 Dec 2026, owner)
+- [x] Public page analytics: steps 1 and 2 applied (0046, 0047), tracking switched on in code, permissions tested. Counting starts only after the app is published.
+- [x] Finance: no formula changes; explanations of current formulas, UI removals, month cards from the existing annual calculation, visual coverage card.
+- [ ] Later, separate fix, waits on owner approval (docs/finance/FIN-UX-03-notes.md): quarterly tax shown in payment month; future prepaid/partly paid meetings at full price; future expenses = repeating only; group price meaning; tax "on profit" ignored.

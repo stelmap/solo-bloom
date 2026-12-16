@@ -323,6 +323,20 @@
       "when": 1797423812917,
       "tag": "0045_google_calendar_queue_and_hardening",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1797452696364,
+      "tag": "0046_public_page_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1797452713282,
+      "tag": "0047_booking_request_origin",
+      "breakpoints": true
     }
   ]
 }

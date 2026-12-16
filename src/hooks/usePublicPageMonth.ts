@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { fetchAllPages } from "@/lib/fetchAllPages";
-import { bookingFigures, type BookingRequestLite } from "@/lib/finYear";
+import { bookingFigures, type BookingRequestLite } from "@/lib/publicPageStats";
 import { PUBLIC_PAGE_TRACKING_READY } from "@/lib/publicPageTracking";
 
 export interface PublicVisits { visitors: number; views: number; clicks: number; firstDay: string | null }

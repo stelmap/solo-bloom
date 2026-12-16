@@ -7,21 +7,13 @@
 export type Ymd = string;
 
 export interface Receipt { id: string; date: Ymd; amount: number; currency: string; kind: "receipt" | "refund"; label?: string }
-export interface ExpenseRow {
-  id: string; date: Ymd; amount: number; currency: string; paid: boolean; category: string; isTax?: boolean; cancelled?: boolean; label?: string;
-  /** Repeating or regular cost (rent, subscriptions); used only by the year views. */
-  recurring?: boolean;
-  /** Tax row created by a tax rule: the rule already estimates it, so it is never added again. */
-  taxAuto?: boolean;
-}
+export interface ExpenseRow { id: string; date: Ymd; amount: number; currency: string; paid: boolean; category: string; isTax?: boolean; cancelled?: boolean; label?: string }
 export interface MeetingRow {
   id: string; date: Ymd; currency: string; price: number; paid: number;
   status: "completed" | "scheduled" | "cancelled_charged" | "cancelled";
   kind: "individual" | "group"; participants?: number;
   /** Money was received earlier (prepayment) and is not owed again. */
   prepaid?: boolean; label?: string;
-  /** Marked partly paid while still scheduled; the paid part is not stored, so the full price is expected. */
-  partial?: boolean;
 }
 export interface MonthInput {
   month: string; // "YYYY-MM"

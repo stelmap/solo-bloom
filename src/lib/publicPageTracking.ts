@@ -3,13 +3,13 @@
  * Sends only: the booking key, an event name, "profile" or "direct", and a random browser key
  * that exists only after the visitor accepted analytics. No name, email, IP or page content.
  *
- * PUBLIC_PAGE_TRACKING_READY stays false until docs/finance/FIN-UX-03/01 and 02 are applied to
- * the database: before that the functions do not exist, so nothing is called at all.
+ * The database side is migrations 0046 (public_page_events) and 0047 (booking request origin),
+ * applied 16 Dec 2026; PUBLIC_PAGE_TRACKING_READY is the single switch for every call below.
  */
 import { supabase } from "@/integrations/supabase/client";
 import { getConsent, onConsentChange } from "@/lib/consent";
 
-export const PUBLIC_PAGE_TRACKING_READY = false;
+export const PUBLIC_PAGE_TRACKING_READY = true;
 
 export type PublicPageEvent = "profile_view" | "booking_click" | "booking_page_view";
 export type PublicOrigin = "profile" | "direct";
