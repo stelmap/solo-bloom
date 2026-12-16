@@ -1,5 +1,5 @@
 import { useGoogleExternalBlocks } from "@/hooks/useGoogleCalendar";
-import { busySegmentsByDate, segmentAnchorHour } from "@/lib/googleCalendarBlocks";
+import { busySegmentsByDate, segmentAnchorHour, overlapsAnyRange, MEETING_SHARE_BESIDE_BUSY, type MinuteRange } from "@/lib/googleCalendarBlocks";
 import { ExternalBusyBlock } from "@/components/calendar/ExternalBusyBlock";
 import { googleCalendarText } from "@/i18n/googleCalendarText";
 import { bookingShareUrl } from "@/lib/therapistProfile";
@@ -358,6 +358,9 @@ export default function CalendarPage() {
     const to = format(addDays(anchor, 240), "yyyy-MM-dd") + "T23:59:59.999Z";
     return { from, to };
   }, [currentDate.getFullYear(), currentDate.getMonth()]);
+  // Same window as meetings, so every date the Calendar can show has its busy time loaded.
+  const { data: externalBlocks = [] } = useGoogleExternalBlocks(appointmentsRange);
+  const externalBusyByDate = useMemo(() => busySegmentsByDate(externalBlocks), [externalBlocks]);
   const { data: appointments = [], isPending: appointmentsPending, error: appointmentsError, refetch: retryAppointments } = useAppointments(appointmentsRange);
   const { data: bookingRequests = [] } = useBookingRequests();
   const navigate = useNavigate();
@@ -384,8 +387,6 @@ export default function CalendarPage() {
   const { data: profile } = useProfile();
   const { data: workingSchedule = [] } = useWorkingSchedule();
   const { data: daysOff = [] } = useDaysOff();
-  const { data: externalBlocks = [] } = useGoogleExternalBlocks();
-  const externalBusyByDate = useMemo(() => busySegmentsByDate(externalBlocks), [externalBlocks]);
   const { user } = useAuth();
   const { prefs: calPrefs, update: updateCalPrefs, setFilters: setQuickFilters, resetFilters: resetQuickFilters } = useCalendarPrefs(user?.id);
   const quickFilterCount = countActiveQuickFilters(calPrefs.filters);
@@ -1524,6 +1525,17 @@ export default function CalendarPage() {
       return name.includes(q);
     });
   }, [pendingRequests, filters, appointmentSlotKeys]);
+
+  // Minutes each shown meeting occupies per day, to place Google busy time beside it.
+  const meetingRangesByDate = useMemo(() => {
+    const map: Record<string, MinuteRange[]> = {};
+    for (const apt of visibleAppointments as any[]) {
+      const d = new Date(apt.scheduled_at);
+      const startMin = d.getUTCHours() * 60 + d.getUTCMinutes();
+      (map[toUTCDateStr(d)] ||= []).push({ startMin, endMin: startMin + (Number(apt.duration_minutes) || 60) });
+    }
+    return map;
+  }, [visibleAppointments]);
 
   const getEventsForDayHour = (day: Date, hour: number) => {
     const dayStr = format(day, "yyyy-MM-dd"); // local calendar day string
@@ -2794,6 +2806,16 @@ export default function CalendarPage() {
                       )}
                     </div>
                     <div className="relative z-10 space-y-0.5">
+                      {(externalBusyByDate[dayStr]?.length ?? 0) > 0 && (
+                        <div
+                          data-testid="external-busy-month"
+                          onClick={(e) => e.stopPropagation()}
+                          title={googleText.busyTooltip}
+                          className="truncate rounded border border-dashed border-muted-foreground/40 bg-muted px-1 py-0.5 text-[10px] leading-tight text-muted-foreground cursor-default"
+                        >
+                          {googleText.busy}{externalBusyByDate[dayStr].length > 1 ? ` · ${externalBusyByDate[dayStr].length}` : ""}
+                        </div>
+                      )}
                       {dayApts.slice(0, 3).map((apt: any) => {
                         const ss = getSessionStateStyle(apt);
                         const isGroupEvt = !!apt.group_session_id;
@@ -2989,6 +3011,7 @@ export default function CalendarPage() {
                                 lastHourExclusive={displayEnd}
                                 label={googleText.busy}
                                 tooltip={googleText.busyTooltip}
+                                besideMeeting={overlapsAnyRange(seg.startMin, seg.endMin, meetingRangesByDate[format(day, "yyyy-MM-dd")])}
                               />
                             ))}
                           {(blockedBlocksByDate[format(day, "yyyy-MM-dd")] || [])
@@ -3036,7 +3059,10 @@ export default function CalendarPage() {
                             const isNowEvt = isSessionInProgress(evt, nowMs);
                             // Split slot horizontally so concurrent events don't overlap (each is visible & clickable)
                             const total = events.length;
-                            const widthPct = 100 / total;
+                            const evtStart = new Date(evt.scheduled_at).getUTCHours() * 60 + new Date(evt.scheduled_at).getUTCMinutes();
+                            // Leave room for Google busy time at the same hour, so both stay visible.
+                            const besideBusy = overlapsAnyRange(evtStart, evtStart + (Number(evt.duration_minutes) || 60), externalBusyByDate[format(day, "yyyy-MM-dd")]);
+                            const widthPct = (besideBusy ? MEETING_SHARE_BESIDE_BUSY : 100) / total;
                             const leftPct = widthPct * evtIdx;
                             return (
                               <CalendarEventCard

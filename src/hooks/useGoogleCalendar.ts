@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { FunctionsHttpError } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
@@ -60,19 +60,26 @@ function useGoogleConnectionRow() {
   });
 }
 
-/** External busy time for the Calendar. Empty when Google Calendar is off. */
-export function useGoogleExternalBlocks() {
+export const GOOGLE_BLOCKS_KEY = "google-calendar-blocks";
+
+/**
+ * External busy time for the Calendar, for the given wall-clock window.
+ * One self-contained read (is syncing on? then the blocks), so it never depends on another
+ * query's cached answer; it reloads on every Calendar visit and once a minute while open.
+ */
+export function useGoogleExternalBlocks(range: { from: string; to: string }) {
   const { user } = useAuth();
-  const { data: conn } = useGoogleConnectionRow();
-  const active = !!conn?.is_enabled;
   return useQuery({
-    queryKey: ["google-calendar-blocks", user?.id],
+    queryKey: [GOOGLE_BLOCKS_KEY, user?.id, range.from, range.to],
     queryFn: async () => {
-      const since = new Date(Date.now() - 31 * 86_400_000).toISOString();
+      const { data: conn, error: connError } = await (supabase as any).from("google_calendar_connections")
+        .select("is_enabled").maybeSingle();
+      if (connError) throw connError;
+      if (!conn?.is_enabled) return [] as ExternalBlockRow[];
       const rows: ExternalBlockRow[] = [];
       for (let from = 0; ; from += 1000) {
         const { data, error } = await (supabase as any).from("google_calendar_external_blocks")
-          .select("id, wall_start, wall_end, is_all_day").gte("wall_end", since)
+          .select("id, wall_start, wall_end, is_all_day").gte("wall_end", range.from).lte("wall_start", range.to)
           .order("wall_start").order("id").range(from, from + 999);
         if (error) throw error;
         rows.push(...(data ?? []));
@@ -80,10 +87,28 @@ export function useGoogleExternalBlocks() {
       }
       return rows;
     },
-    enabled: !!user && active,
-    staleTime: 60_000,
-    refetchInterval: 5 * 60_000,
+    enabled: !!user,
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
+    refetchInterval: 60_000,
+    placeholderData: keepPreviousData,
   });
+}
+
+const GOOGLE_QUERY_KEYS = [GOOGLE_STATUS_KEY, "google-calendar-connection", GOOGLE_BLOCKS_KEY];
+let followUpTimers: number[] = [];
+
+/**
+ * Reload everything that shows Google Calendar data now and, because the first import can
+ * finish after the request returns, again shortly after. Timers live outside any page, so
+ * they still fire after the owner leaves Settings.
+ */
+export async function refreshGoogleCalendarData(qc: QueryClient, opts: { followUp?: boolean } = {}) {
+  const run = () => Promise.all(GOOGLE_QUERY_KEYS.map((key) => qc.invalidateQueries({ queryKey: [key] })));
+  followUpTimers.forEach((id) => window.clearTimeout(id));
+  followUpTimers = opts.followUp ? [5_000, 15_000, 30_000, 60_000, 120_000].map((ms) => window.setTimeout(() => { void run(); }, ms)) : [];
+  await run();
 }
 
 /** After the owner changes meetings or unavailable time, send the queued changes to Google promptly. */

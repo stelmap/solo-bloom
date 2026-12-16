@@ -524,15 +524,17 @@ export async function importUser(ctx: SyncContext, opts: { force?: boolean; only
 }
 
 /** One full pass for a user: export what is queued, then import. Records status for the settings card. */
-export async function syncUser(db: Db, userId: string, opts: { force?: boolean; budgetMs?: number; onlyCalendar?: string } = {}) {
+export async function syncUser(db: Db, userId: string, opts: { force?: boolean; budgetMs?: number; onlyCalendar?: string; importFirst?: boolean } = {}) {
   let ctx: SyncContext | null = null;
   try {
     ctx = await loadContext(db, userId);
     if (!ctx) return { ok: false as const, reason: "not_connected" };
     if (ctx.conn.reconnect_required) return { ok: false as const, reason: "reconnect_required" };
     if (!ctx.conn.is_enabled) return { ok: false as const, reason: "disabled" };
+    // importFirst: busy time must not wait behind a long first export of upcoming meetings.
+    const early = opts.importFirst ? await importUser(ctx, opts) : null;
     const queue = await processQueue(db, { userId, budgetMs: opts.budgetMs ?? 20_000 });
-    const imported = await importUser(ctx, opts);
+    const imported = early ?? await importUser(ctx, opts);
     // Anything the import asked to restore is exported straight away.
     const restore = imported.restored ? await processQueue(db, { userId, budgetMs: 10_000 }) : null;
     await db.from("google_calendar_connections").update({

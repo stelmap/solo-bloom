@@ -82,13 +82,29 @@ describe("Overlap warnings and retries", () => {
 describe("Busy time in the Calendar grid", () => {
   it("splits a block that crosses midnight into one segment per day", () => {
     const map = busySegmentsByDate([{ id: "b", wall_start: "2026-12-18T22:00:00Z", wall_end: "2026-12-19T01:30:00Z", is_all_day: false }]);
-    expect(map["2026-12-18"]).toEqual([{ id: "b:2026-12-18", startMin: 1320, endMin: 1440, allDay: false }]);
-    expect(map["2026-12-19"]).toEqual([{ id: "b:2026-12-19", startMin: 0, endMin: 90, allDay: false }]);
+    expect(map["2026-12-18"]).toMatchObject([{ id: "b:2026-12-18", startMin: 1320, endMin: 1440, allDay: false }]);
+    expect(map["2026-12-19"]).toMatchObject([{ id: "b:2026-12-19", startMin: 0, endMin: 90, allDay: false }]);
   });
 
   it("draws an early block from the first visible hour and skips blocks outside the grid", () => {
-    expect(segmentAnchorHour({ id: "s", startMin: 0, endMin: 1440, allDay: true }, 6, 22)).toBe(6);
-    expect(segmentAnchorHour({ id: "s", startMin: 630, endMin: 690, allDay: false }, 0, 24)).toBe(10);
-    expect(segmentAnchorHour({ id: "s", startMin: 0, endMin: 300, allDay: false }, 6, 22)).toBeNull();
+    expect(segmentAnchorHour({ id: "s", startMin: 0, endMin: 1440, allDay: true, lane: 0, lanes: 1 }, 6, 22)).toBe(6);
+    expect(segmentAnchorHour({ id: "s", startMin: 630, endMin: 690, allDay: false, lane: 0, lanes: 1 }, 0, 24)).toBe(10);
+    expect(segmentAnchorHour({ id: "s", startMin: 0, endMin: 300, allDay: false, lane: 0, lanes: 1 }, 6, 22)).toBeNull();
+  });
+});
+
+describe("busy time layout in the Calendar", () => {
+  it("puts overlapping busy segments side by side and leaves separate ones full width", async () => {
+    const { busySegmentsByDate, overlapsAnyRange } = await import("@/lib/googleCalendarBlocks");
+    const byDate = busySegmentsByDate([
+      { id: "a", wall_start: "2026-12-18T12:00:00Z", wall_end: "2026-12-18T13:00:00Z", is_all_day: false },
+      { id: "b", wall_start: "2026-12-18T12:30:00Z", wall_end: "2026-12-18T13:30:00Z", is_all_day: false },
+      { id: "c", wall_start: "2026-12-18T15:00:00Z", wall_end: "2026-12-18T16:00:00Z", is_all_day: false },
+    ]);
+    const [a, b, c] = byDate["2026-12-18"];
+    expect([a.lane, a.lanes, b.lane, b.lanes]).toEqual([0, 2, 1, 2]);
+    expect([c.lane, c.lanes]).toEqual([0, 1]);
+    expect(overlapsAnyRange(600, 660, [{ startMin: 630, endMin: 690 }])).toBe(true);
+    expect(overlapsAnyRange(600, 660, [{ startMin: 660, endMin: 720 }])).toBe(false);
   });
 });

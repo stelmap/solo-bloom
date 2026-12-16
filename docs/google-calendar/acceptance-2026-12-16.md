@@ -38,3 +38,26 @@ Automated: `supabase/functions/google-calendar/sync_test.ts` (12), `src/test/goo
 - The settings card in the five non-English languages in a browser (texts exist and are type-checked for all six).
 - The connected state of the card with a real calendar list; dragging in the Calendar next to busy blocks; month view (busy blocks are drawn in the hour grid only).
 - Regression of Groups, Payments and Notifications beyond the unchanged build and the fact that triggers only add a queue entry for connected practices.
+
+## UAT fix — busy time missing on normal Calendar navigation (16 December 2026, 13:05 UTC)
+
+Root cause: after Save the server exported all upcoming meetings first and imported busy time afterwards, in the background, after Save had already answered. The Calendar read the still-empty result, kept it for a minute and only checked again every five minutes while open; the read also depended on a separately cached "is syncing on" answer kept for five minutes. Busy time therefore appeared only on a later visit, such as the one from the Settings warning.
+
+Fix: Save imports busy time first and waits for it (up to 25 s) before answering; the app reloads Google data straight away and again 5, 15, 30, 60 and 120 s later even after leaving Settings; the Calendar reads the connection switch and the busy time for the visible window in one request on every visit, on window focus and once a minute. Busy time now also shows in month view, and sits beside a meeting at the same hour instead of on top of it.
+
+Evidence (owner account, read-only, all writes and sync calls blocked; first Save simulated with stubbed responses):
+
+| Check | Result |
+| --- | --- |
+| Cold reload of /calendar, week | 13 busy blocks |
+| Day view | 3 |
+| Month view | 14 days marked |
+| Clients → sidebar → Calendar | 13 |
+| Settings → Integrations → warning → Open calendar | 13 |
+| Next week | 19 |
+| Reload | 13 |
+| First Save with import finishing 8 s after Save returned | 0 blocks right after Save, block appeared by itself 15 s after Save |
+| Phone width 390, day view | 3 |
+| Busy time beside a meeting and two overlapping busy blocks | both visible (screenshot) |
+
+Automated: `src/test/googleCalendarImport.test.ts` 11/11, `sync_test.ts` 12/12. Not verified: a real first Save against Google (the long-import case was simulated).

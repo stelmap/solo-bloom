@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { googleCalendarText } from "@/i18n/googleCalendarText";
-import { connectGoogleCalendar, googleCalendarAction, GOOGLE_STATUS_KEY, useGoogleCalendarStatus } from "@/hooks/useGoogleCalendar";
+import { connectGoogleCalendar, googleCalendarAction, GOOGLE_STATUS_KEY, refreshGoogleCalendarData, useGoogleCalendarStatus } from "@/hooks/useGoogleCalendar";
 
 const LOCALES: Record<string, string> = { uk: "uk-UA", en: "en-GB", ru: "ru-RU", pl: "pl-PL", fr: "fr-FR", de: "de-DE" };
 
@@ -39,19 +39,13 @@ export function GoogleCalendarCard() {
     setEnabled(data.isEnabled ?? true);
   }, [data?.connected, data?.destinationCalendarId, data?.availabilityCalendarIds, data?.isEnabled]);
 
-  const refreshAll = async () => {
-    await Promise.all([
-      qc.invalidateQueries({ queryKey: [GOOGLE_STATUS_KEY] }),
-      qc.invalidateQueries({ queryKey: ["google-calendar-connection"] }),
-      qc.invalidateQueries({ queryKey: ["google-calendar-blocks"] }),
-    ]);
-  };
+  const refreshAll = (followUp = false) => refreshGoogleCalendarData(qc, { followUp });
 
   const onConnect = async (wasConnected: boolean) => {
     setBusy("connect");
     try {
       await connectGoogleCalendar();
-      await refreshAll();
+      await refreshAll(true);
       toast.success(wasConnected ? T.reconnected : T.connectedToast);
     } catch (e) {
       const reason = (e as Error).message;
@@ -64,7 +58,8 @@ export function GoogleCalendarCard() {
     setBusy("save");
     try {
       await googleCalendarAction({ action: "settings", destinationCalendarId: destination || null, availabilityCalendarIds: availability, isEnabled: enabled });
-      await refreshAll();
+      // The first import runs with the save; follow-up reloads cover an import that takes longer.
+      await refreshAll(true);
       toast.success(T.saved);
     } catch { toast.error(T.syncFailed); await refreshAll(); }
     finally { setBusy(null); }

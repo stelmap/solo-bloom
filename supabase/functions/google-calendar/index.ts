@@ -182,8 +182,16 @@ Deno.serve(async (req) => {
 
       let queued = 0;
       if (input.isEnabled && dest && (changedDest || turnedOn)) queued = await enqueueAllUpcoming(db, userId);
-      if (input.isEnabled) EdgeRuntime.waitUntil(syncUser(db, userId, { force: true, budgetMs: 90_000 }).catch((e) => console.error("[gcal] sync after settings", e)));
-      return json({ ok: true, queued, status: await statusPayload(db, userId, false) });
+      // Import busy time before answering, so the Calendar has it as soon as Save returns.
+      // A long first import keeps running in the background and the app reloads again shortly.
+      let syncCompleted = !input.isEnabled;
+      if (input.isEnabled) {
+        const run = syncUser(db, userId, { force: true, budgetMs: 90_000, importFirst: true })
+          .then((r) => r.ok).catch((e) => { console.error("[gcal] sync after settings", e); return false; });
+        EdgeRuntime.waitUntil(run);
+        syncCompleted = await Promise.race([run, new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 25_000))]);
+      }
+      return json({ ok: true, queued, syncCompleted, status: await statusPayload(db, userId, false) });
     }
 
     // disconnect: stop syncing and remove imported busy time. Meetings stay untouched,

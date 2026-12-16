@@ -52,3 +52,4 @@
 
 - Invoice↔payment splits use invoice_payment_coverage; invoices.income_id stays 1:1, so issued invoices stay unaltered.
 - Recurring unavailable time: days_off rows share series_id; scoped changes only via the series RPCs, so deleted occurrences never regenerate.
+- Calendar busy time from Google is one self-contained, range-keyed query (connection switch + blocks) refetched on every Calendar mount and each minute; never gate it on another query's cached connection state, and Save imports before exporting, so blocks cannot be hidden by a stale cache or a long first export.
