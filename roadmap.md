@@ -305,3 +305,15 @@ Implementation delegated to the separate “Real interactive product experience�
 - [x] Public page analytics: steps 1 and 2 applied (0046, 0047), tracking switched on in code, permissions tested. Counting starts only after the app is published.
 - [x] Finance: no formula changes; explanations of current formulas, UI removals, month cards from the existing annual calculation, visual coverage card.
 - [ ] Later, separate fix, waits on owner approval (docs/finance/FIN-UX-03-notes.md): quarterly tax shown in payment month; future prepaid/partly paid meetings at full price; future expenses = repeating only; group price meaning; tax "on profit" ignored.
+
+## ENG-01 Celebrate your growth (preview only, 16 Dec 2026)
+- [x] Break-even card redrawn (semicircle, real percentage above 100, milestones, praise, surplus before tax); dashboard greeting line and "My achievements"; short messages, achievement notice, major celebration; switch-off; six languages; spec in docs/growth/ENG-01.md; preview states at /mockups/eng-01.
+- [ ] Waits on owner approval: docs/growth/ENG-01-proposed-migration.sql (duplicate-proof recording across devices; today the existing profile settings field is used).
+- [ ] Blocked: "own income goal reached" — the app stores no income goal of the owner's own (D10); needs a decision where it is set.
+- [ ] Visitor achievements start only after publishing (public page counting).
+- [ ] Owner to confirm: "personal record" = highest received money among finished months, at least three earlier months with income.
+- [ ] Not verified: real saves (intercepted in tests), short message from a real payment/completion/new client in the running app, Safari/iPhone, dark theme.
+
+## Public page analytics test findings (16 Dec 2026)
+- [ ] Owner card "Visitors" adds profile and booking-page visitors, so one person can be counted two or three times (test showed 5 for 3 browsers). Waits on owner go-ahead to fix.
+- [ ] Origin label can be lost if the tab closes the instant the booking confirmation appears.

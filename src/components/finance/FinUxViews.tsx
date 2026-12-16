@@ -65,7 +65,7 @@ function Gauge({ v, t }: { v: BreakEvenView; t: T }) {
         aria-valuemin={empty ? undefined : 0} aria-valuemax={empty ? undefined : 100} aria-valuenow={empty ? undefined : v.arc} aria-valuetext={empty ? undefined : t("beArc", v.pct ?? 0)}>
         <svg viewBox="0 0 200 116" className="block w-full" aria-hidden="true">
           <defs><linearGradient id="cov-arc" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stopColor="hsl(var(--primary-border))" /><stop offset="1" stopColor="hsl(var(--primary))" /></linearGradient></defs>
-          <path d={ARC} fill="none" strokeWidth="16" strokeLinecap="round" stroke="hsl(var(--secondary-foreground) / 0.14)" strokeDasharray={empty ? "2 10" : undefined} />
+          <path d={ARC} fill="none" strokeWidth="16" strokeLinecap="round" stroke={`hsl(var(--secondary-foreground) / ${empty ? 0.07 : 0.14})`} />
           {!empty && v.arc > 0 && <path d={ARC} fill="none" strokeWidth="16" strokeLinecap="round" stroke="url(#cov-arc)" pathLength={100} strokeDasharray={`${v.arc} 100`} className="transition-[stroke-dasharray] duration-700 motion-reduce:transition-none" />}
         </svg>
         <div className="absolute inset-x-0 bottom-0 flex flex-col items-center">
@@ -129,7 +129,7 @@ export function Coverage({ f, t, onAddExpenses, calm }: { f: MonthFigures; t: T;
           <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3">
             <Fig label={t("received")} value={money(f.received)} testId="cov-received" />
             <Fig label={t("covExp")} value={money(f.totalExpenses)} testId="cov-expenses" />
-            {v.covered ? <Fig strong tone="good" label={t("beSurplus")} value={money(v.surplus ?? 0, true)} testId="cov-surplus" />
+            {v.covered ? <Fig strong tone={(v.surplus ?? 0) > 0 ? "good" : undefined} label={t("beSurplus")} value={money(v.surplus ?? 0, true)} testId="cov-surplus" />
               : <Fig strong label={t("covLeftShort")} value={money(v.remaining ?? 0)} testId="cov-left" />}
             {v.pending > 0 && <Fig label={t("covPendShort", f.pending.meetings.length)} value={money(v.pending)} testId="cov-pending" />}
             {!v.covered && v.pending > 0 && <div className="col-span-2 border-t border-border pt-2.5"><Fig label={t("covAfterShort")} value={money(v.remainingAfterPending ?? 0)} testId="cov-after" /></div>}
