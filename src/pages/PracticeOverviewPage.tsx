@@ -10,7 +10,9 @@ import { PublicPageCard } from "@/components/finance/PublicPageCard";
 import { ClientSourcesShareBlock } from "@/components/sources/SourceAnalytics";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useProfile } from "@/hooks/useData";
 import { useFinUxMonth } from "@/hooks/useFinUxMonth";
+import { armGrowth } from "@/lib/growthSignals";
 import { cn } from "@/lib/utils";
 
 /**
@@ -24,6 +26,10 @@ export default function PracticeOverviewPage() {
   const { t, money, figures: f } = m;
   const [drill, setDrill] = useState<Drill | null>(null);
   useEffect(() => { import("@/lib/analytics").then(({ track }) => track("finances_opened")); }, []);
+  // ENG-01: ask for achievements to be evaluated here; praise is hidden when the owner switched it off.
+  useEffect(() => { armGrowth(); }, []);
+  const { data: profile } = useProfile();
+  const calm = (profile as any)?.onboarding_state?.growth?.off === true;
 
   const dm = (d: string) => `${d.slice(8)}.${d.slice(5, 7)}`;
   const trend = m.trend.map((x) => ({ name: m.shortMonth(x.month), [t("received")]: x.received, [t("paid")]: x.paid }));
@@ -41,7 +47,7 @@ export default function PracticeOverviewPage() {
           ) : (
             <div className="grid gap-4 lg:grid-cols-3">
               <div className="space-y-4 lg:col-span-2">
-                <Coverage f={f} t={t} onAddExpenses={() => navigate("/finances/expenses")} />
+                <Coverage f={f} t={t} calm={calm} onAddExpenses={() => navigate("/finances/expenses")} />
                 {m.input.paidWithoutDate > 0 && <p className="text-xs text-muted-foreground" data-testid="paid-no-date">{t("paidNoDate", m.input.paidWithoutDate)}</p>}
                 <div className="grid gap-4 sm:grid-cols-3">
                   <Kpi testId="kpi-received" label={t("received")} value={money(f.received)} how={t("hReceived")} howLabel={t("how")}

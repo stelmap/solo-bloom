@@ -9,6 +9,7 @@ import { practiceClock, calendarDate } from "@/lib/calendarClock";
 import { fetchAllPages } from "@/lib/fetchAllPages";
 import { ensureGroupSession, withCanonicalGroup } from "@/lib/groupSessionSync";
 import { track } from "@/lib/analytics";
+import { growthSignal } from "@/lib/growthSignals";
 import { getDemoActionMessage, useDemoMode, useDemoWriteGuard, useFreeStarterMode, FREE_STARTER_CLIENT_LIMIT } from "@/hooks/useDemoWorkspace";
 import { claimPaymentSlot, incomeDedupeKey } from "@/lib/incomeDedupe";
 
@@ -3871,6 +3872,7 @@ export function useSaveIncomeConfirmation() {
       return incomeId;
     },
     onSuccess: () => {
+      growthSignal("payment");
       ["income", "income-all", "income-sum", "client-income", "client-allocations", "appointment-allocations",
        "client-credit-balance", "appointments", "client-appointments",
        "dashboard-stats", "expected-payments", "payment-audit"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));

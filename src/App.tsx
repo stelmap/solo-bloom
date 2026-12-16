@@ -48,6 +48,7 @@ import Index from "./pages/Index";
 import { PUBLIC_LANGUAGES } from '@/lib/publicLanguage';
 import NotFound from "./pages/NotFound";
 const FinUxMockups = lazyWithReload(() => import("./mockups/finux/FinUxMockups"));
+const GrowthMockups = lazyWithReload(() => import("./mockups/growth/GrowthMockups"));
 
 // Lazy loaded (behind auth or rarely visited)
 const RedirectKeepQuery = ({ to }: { to: string }) => { const l = useLocation(); return <Navigate to={to + l.search + l.hash} replace />; };
@@ -231,6 +232,8 @@ const App = () => {
                 {/* FIN-UX-01 mockups: fictional data, preview hosts only */}
                 <Route path="/mockups/fin-ux-01" element={<FinUxMockups />} />
                 <Route path="/mockups/fin-ux-01/:screen" element={<FinUxMockups />} />
+                {/* ENG-01 preview states: fictional data, preview hosts only */}
+                <Route path="/mockups/eng-01" element={<GrowthMockups />} />
                 <Route path="*" element={<NotFound />} />
               </Routes>
             </Suspense>

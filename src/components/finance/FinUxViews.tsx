@@ -4,12 +4,13 @@
  * arrives as a MonthFigures value computed by src/lib/finUx.ts.
  */
 import { createContext, useContext } from "react";
-import { Check, Info } from "lucide-react";
+import { Flag, Info, Sparkles, Sprout, Star, Trophy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import type { MonthFigures } from "@/lib/finUx";
+import { breakEvenView, type BreakEvenView } from "@/lib/growth";
 import { fxHas, type FxKey } from "@/i18n/finUxText";
 
 export type T = (k: FxKey, ...a: Array<string | number>) => string;
@@ -51,63 +52,87 @@ export function Kpi({ label, value, note, how, howLabel, onOpen, tone, testId }:
 export const meetingRows = (ms: MonthFigures["pending"]["meetings"], money: Money) => ms.map((m) => ({ label: `${m.date.slice(8)}.${m.date.slice(5, 7)} · ${m.label ?? ""}`, value: money(m.price - m.paid) }));
 export const catName = (t: T, c: string) => (fxHas(`cat_${c}`) ? t(`cat_${c}` as FxKey) : c);
 
-/** Compact circular progress; only money actually received fills it. */
-function Ring({ pct, done, empty, label }: { pct: number; done?: boolean; empty?: boolean; label: string }) {
-  const r = 40; const c = 2 * Math.PI * r;
+/* ── Break-even card (ENG-01): display only, figures come from MonthFigures unchanged ── */
+const STEP_ICONS: Record<number, typeof Trophy> = { 25: Sprout, 50: Flag, 75: Star, 100: Trophy, 150: Sparkles };
+const ARC = "M 20 104 A 80 80 0 0 1 180 104";
+
+/** Semicircular progress: only money actually received fills it, and it stops at 100 even when the figure is higher. */
+function Gauge({ v, t }: { v: BreakEvenView; t: T }) {
+  const empty = v.pct === null;
   return (
-    <div className="relative h-24 w-24 shrink-0 sm:h-28 sm:w-28" role={empty ? "img" : "progressbar"} aria-valuemin={empty ? undefined : 0} aria-valuemax={empty ? undefined : 100} aria-valuenow={empty ? undefined : pct} aria-label={label}>
-      <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90">
-        <circle cx="50" cy="50" r={r} fill="none" strokeWidth="10" className="stroke-muted" strokeDasharray={empty ? "3 5" : undefined} />
-        {!empty && pct > 0 && <circle cx="50" cy="50" r={r} fill="none" strokeWidth="10" strokeLinecap="round" className={done ? "stroke-success" : "stroke-primary"} strokeDasharray={`${(pct / 100) * c} ${c}`} />}
-      </svg>
-      <div className="absolute inset-0 flex items-center justify-center">
-        {empty ? <span className="text-xl font-semibold text-muted-foreground">—</span>
-          : <span className={cn("text-xl font-bold tabular-nums sm:text-2xl", done && "text-success")} data-testid="coverage-pct">{pct}%</span>}
+    <div className="w-full shrink-0 rounded-2xl bg-secondary p-4 text-secondary-foreground sm:w-60" data-testid="cov-gauge">
+      <div className="relative mx-auto w-full max-w-[220px]" role={empty ? "img" : "progressbar"} aria-label={t("covTitle")}
+        aria-valuemin={empty ? undefined : 0} aria-valuemax={empty ? undefined : 100} aria-valuenow={empty ? undefined : v.arc} aria-valuetext={empty ? undefined : t("beArc", v.pct ?? 0)}>
+        <svg viewBox="0 0 200 116" className="block w-full" aria-hidden="true">
+          <defs><linearGradient id="cov-arc" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stopColor="hsl(var(--primary-border))" /><stop offset="1" stopColor="hsl(var(--primary))" /></linearGradient></defs>
+          <path d={ARC} fill="none" strokeWidth="16" strokeLinecap="round" stroke="hsl(var(--secondary-foreground) / 0.14)" strokeDasharray={empty ? "2 10" : undefined} />
+          {!empty && v.arc > 0 && <path d={ARC} fill="none" strokeWidth="16" strokeLinecap="round" stroke="url(#cov-arc)" pathLength={100} strokeDasharray={`${v.arc} 100`} className="transition-[stroke-dasharray] duration-700 motion-reduce:transition-none" />}
+        </svg>
+        <div className="absolute inset-x-0 bottom-0 flex flex-col items-center">
+          {v.covered && <Trophy className="mb-0.5 h-5 w-5 text-primary" aria-hidden="true" data-testid="cov-trophy" />}
+          {empty ? <span className="text-3xl font-semibold opacity-60">—</span>
+            : <span className="text-3xl font-bold leading-none tabular-nums sm:text-4xl" data-testid="coverage-pct">{v.pct}%</span>}
+        </div>
       </div>
+      {!empty && <p className="mt-1.5 text-center text-xs opacity-80">{t("beOf")}</p>}
+      {!empty && (
+        <ul className="mt-3 flex items-start justify-between gap-1" aria-label={t("beSteps")} data-testid="cov-steps">
+          {v.milestones.map((m) => { const Icon = STEP_ICONS[m.at]; return (
+            <li key={m.at} className="flex flex-col items-center gap-1" data-reached={m.reached}>
+              <span className={cn("flex h-7 w-7 items-center justify-center rounded-full", m.reached ? "bg-primary text-primary-foreground" : "bg-secondary-foreground/10 text-secondary-foreground/50")}><Icon className="h-3.5 w-3.5" aria-hidden="true" /></span>
+              <span className={cn("text-[11px] tabular-nums", m.reached ? "font-semibold" : "opacity-60")} aria-hidden="true">{m.at}%</span>
+              <span className="sr-only">{t(m.reached ? "beStepOn" : "beStepOff", m.at)}</span>
+            </li>
+          ); })}
+        </ul>
+      )}
     </div>
   );
 }
 
-export function Coverage({ f, t, onAddExpenses }: { f: MonthFigures; t: T; onAddExpenses?: () => void }) {
+/** `calm` hides the praise line (the owner switched celebrations off); figures stay. */
+export function Coverage({ f, t, onAddExpenses, calm }: { f: MonthFigures; t: T; onAddExpenses?: () => void; calm?: boolean }) {
   const money = useMoney();
   const c = f.coverage;
-  const Fig = ({ label, value, strong, testId }: { label: string; value: string; strong?: boolean; testId?: string }) => (
+  const v = breakEvenView(f);
+  const Fig = ({ label, value, strong, tone, testId }: { label: string; value: string; strong?: boolean; tone?: "good"; testId?: string }) => (
     <div className="min-w-0" data-testid={testId}>
       <dt className="text-xs leading-snug text-muted-foreground">{label}</dt>
-      <dd className={cn("tabular-nums", strong ? "text-lg font-bold" : "text-base font-semibold")}>{value}</dd>
+      <dd className={cn("tabular-nums", strong ? "text-lg font-bold" : "text-base font-semibold", tone === "good" && "text-success")}>{value}</dd>
     </div>
   );
-  if (c.state === "missing" || c.state === "no_expenses") {
+  if (v.state !== "progress") {
+    const missing = v.state === "missing";
     return (
       <section className={card} data-testid="coverage" data-state={c.state}>
         <h2 className="text-base font-semibold">{t("covTitle")}</h2>
-        <div className="mt-3 flex flex-wrap items-center gap-4 sm:flex-nowrap sm:gap-5">
-          <Ring pct={0} empty label={t(c.state === "missing" ? "covMissing" : "covNoExp")} />
+        <div className="mt-3 flex flex-col gap-4 sm:flex-row sm:items-center sm:gap-6">
+          <Gauge v={v} t={t} />
           <div className="min-w-0 flex-1">
-            <p className="text-base font-semibold">{t(c.state === "missing" ? "covMissing" : "covNoExp")}</p>
-            {c.state === "missing" && <p className="mt-0.5 text-sm text-muted-foreground">{t("covMissingHint")}</p>}
+            <p className="text-base font-semibold">{t(missing ? "covMissing" : "covNoExp")}</p>
+            {missing && <p className="mt-0.5 text-sm text-muted-foreground">{t("covMissingHint")}</p>}
             <dl className="mt-2"><Fig label={t("received")} value={money(f.received)} /></dl>
-            {c.state === "missing" && <Button size="sm" className="mt-3" data-testid="add-expenses" onClick={onAddExpenses}>{t("addExpenses")}</Button>}
+            {missing && <Button size="sm" className="mt-3" data-testid="add-expenses" onClick={onAddExpenses}>{t("addExpenses")}</Button>}
           </div>
         </div>
       </section>
     );
   }
-  const done = c.state === "covered";
   return (
     <section className={card} data-testid="coverage" data-state={c.state}>
       <div className="flex items-center gap-1.5"><h2 className="text-base font-semibold">{t("covTitle")}</h2><How text={t("hCov")} label={t("how")} /></div>
-      <div className="mt-3 flex flex-wrap items-center gap-4 sm:flex-nowrap sm:gap-6">
-        <Ring pct={c.pct ?? 0} done={done} label={t("covTitle")} />
+      <div className="mt-3 flex flex-col gap-4 sm:flex-row sm:items-center sm:gap-6">
+        <Gauge v={v} t={t} />
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium sm:text-base" data-testid="coverage-line">{t("covLine", money(f.received), money(f.totalExpenses))}</p>
-          {done && <p className="mt-1 flex items-center gap-1.5 text-sm font-medium text-success"><Check className="h-4 w-4" />{t("covDone")}</p>}
+          {!calm && v.praise && <p className="text-base font-semibold leading-snug" data-testid="cov-praise" data-praise={v.praise}>{t(v.praise)}</p>}
+          <p className={cn("text-sm", calm ? "font-medium sm:text-base" : "mt-1 text-muted-foreground")} data-testid="coverage-line">{t("covLine", money(f.received), money(f.totalExpenses))}</p>
           <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3">
             <Fig label={t("received")} value={money(f.received)} testId="cov-received" />
             <Fig label={t("covExp")} value={money(f.totalExpenses)} testId="cov-expenses" />
-            {!done && <Fig strong label={t("covLeftShort")} value={money(c.remaining ?? 0)} testId="cov-left" />}
-            {!done && c.pending > 0 && <Fig label={t("covPendShort", f.pending.meetings.length)} value={money(c.pending)} testId="cov-pending" />}
-            {!done && c.pending > 0 && <div className="col-span-2 border-t border-border pt-2.5"><Fig label={t("covAfterShort")} value={money(c.remainingAfterPending ?? 0)} testId="cov-after" /></div>}
+            {v.covered ? <Fig strong tone="good" label={t("beSurplus")} value={money(v.surplus ?? 0, true)} testId="cov-surplus" />
+              : <Fig strong label={t("covLeftShort")} value={money(v.remaining ?? 0)} testId="cov-left" />}
+            {v.pending > 0 && <Fig label={t("covPendShort", f.pending.meetings.length)} value={money(v.pending)} testId="cov-pending" />}
+            {!v.covered && v.pending > 0 && <div className="col-span-2 border-t border-border pt-2.5"><Fig label={t("covAfterShort")} value={money(v.remainingAfterPending ?? 0)} testId="cov-after" /></div>}
           </dl>
         </div>
       </div>

@@ -306,3 +306,13 @@
     background: linear-gradient(125deg, hsl(var(--card) / 0.85), hsl(var(--background) / 0.55));
   }
 }
+
+/* ENG-01 celebration: a short fall of paper pieces inside the celebration window. */
+@keyframes growth-confetti {
+  from { transform: translate3d(0, -16px, 0) rotate(0deg); opacity: 1; }
+  to { transform: translate3d(var(--growth-drift, 0px), 300px, 0) rotate(520deg); opacity: 0; }
+}
+.growth-confetti-piece { animation: growth-confetti 1.7s cubic-bezier(0.2, 0.6, 0.4, 1) both; }
+@media (prefers-reduced-motion: reduce) {
+  .growth-confetti-piece { display: none; animation: none; }
+}

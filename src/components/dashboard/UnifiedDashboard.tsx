@@ -22,6 +22,7 @@ import { bookingShareUrl } from "@/lib/therapistProfile";
 import { toast } from "@/hooks/use-toast";
 import { formatScheduledTime } from "@/lib/timeFormat";
 import { Skeleton } from "@/components/ui/skeleton";
+import { AchievementsButton, GrowthGreeting } from "@/components/growth/GrowthHeader";
 import { autoWindowStart, firstName, greetingPart, incomeProgress, scheduleState, SCHEDULE_WINDOW, meetingLifecycle, todayRowKey, unpaidRowsForAccess } from "@/lib/dashboardSchedule";
 
 type Props = { stats: any; onOpenWidget: (widget: string, path: string) => void };
@@ -264,9 +265,12 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
 
   return (
     <div className="dashboard-workspace h-full overflow-y-auto lg:overflow-hidden flex flex-col gap-4">
-      <header className="shrink-0">
-        <h1 className="text-xl xl:text-2xl font-bold tracking-tight text-foreground leading-tight">{greeting} <span className="inline-block text-xl" aria-hidden="true">👋</span></h1>
-        <p className="mt-1 text-base text-foreground/80">{D.subtitle}</p>
+      <header className="shrink-0 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <div className="min-w-0">
+          <h1 className="text-xl xl:text-2xl font-bold tracking-tight text-foreground leading-tight">{greeting} <span className="inline-block text-xl" aria-hidden="true">👋</span></h1>
+          <p className="mt-1 text-base text-foreground/80"><GrowthGreeting fallback={D.subtitle} /></p>
+        </div>
+        <AchievementsButton />
       </header>
 
       <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)] lg:flex-1 lg:min-h-0">

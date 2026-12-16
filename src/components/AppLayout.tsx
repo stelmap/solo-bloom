@@ -10,6 +10,7 @@ import { PaddleMigrationBanner } from "./PaddleMigrationBanner";
 import { useSoundReminder } from "@/hooks/useSoundReminder";
 import { useTaxAccrualSync } from "@/hooks/useData";
 import { track } from "@/lib/analytics";
+import { GrowthEngine } from "./growth/GrowthEngine";
 
 const PRODUCT_ENTERED_KEY = "__product_entered_at";
 
@@ -40,6 +41,7 @@ export function AppLayout({ children, fluid = false, wide = false }: { children:
     return (
       <div className="h-[100dvh] overflow-hidden bg-background">
         <AppSidebar />
+        <GrowthEngine />
         <main className={cn(sidebarOffset, "transition-[margin] duration-200 ease-out h-[100dvh] overflow-hidden flex flex-col")}>
           <DemoBanner />
           <PaddleMigrationBanner />
@@ -54,6 +56,7 @@ export function AppLayout({ children, fluid = false, wide = false }: { children:
   return (
     <div className="min-h-screen bg-background">
       <AppSidebar />
+      <GrowthEngine />
       <main className={cn(sidebarOffset, "transition-[margin] duration-200 ease-out min-h-screen")}>
         <DemoBanner />
           <PaddleMigrationBanner />

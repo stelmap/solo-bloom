@@ -422,7 +422,15 @@ export function onFeatureFlagsLoaded(cb: () => void): () => void {
   }
 }
 
+/** In-app listeners for action events (no data leaves the browser through these). */
+const trackListeners = new Set<(event: AnalyticsEvent) => void>();
+export function onTracked(listener: (event: AnalyticsEvent) => void): () => void {
+  trackListeners.add(listener);
+  return () => { trackListeners.delete(listener); };
+}
+
 export function track(event: AnalyticsEvent, props: BaseEventProps = {}): void {
+  trackListeners.forEach((l) => { try { l(event); } catch { /* listeners never break tracking */ } });
   if (!initialized) initAnalytics();
   const campaign = typeof window === 'undefined' ? {} : campaignAttribution(window.location.search, hasAnalyticsConsent(), window.sessionStorage);
   const enriched: BaseEventProps = {
