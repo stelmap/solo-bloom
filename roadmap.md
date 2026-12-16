@@ -1,5 +1,13 @@
 # Roadmap
 
+## Appointment card and meeting closure redesign — 16 December 2026 (preview only)
+- [x] One card (SessionDetailSheet) split into Meeting (client/service/time/status; edit or reschedule, reopen, cancel) and Payment (price, paid, outstanding; register payment, edit payment). Old "Paid & complete / Waiting & complete" pair and the edit-choice dialog removed.
+- [x] Primary action "Complete meeting" never records a new payment; existing prepayment rules still apply (prepaid meetings, linked advance payment, prepayment balance). Card stays open after completion; "Register payment" opens the existing payment dialog with the meeting preselected. Reopen now asks first.
+- [x] Checks: 10 rule tests; browser with synthetic meetings and every write intercepted (scheduled, completed unpaid/paid/partial, prepaid, cancelled with/without charge, recurring edit, group, phone 390px, six languages); full suite 645 pass / same 4 earlier failures.
+- [ ] Owner review of layout versus the original mockups (not available in the project) and of the open points: no one-click "paid & complete"; group participants' payments are still registered from Payments; cancelled-with-charge uses "Edit payment".
+- [ ] Not verified: a real completion/payment saved to the database, Dashboard/Payments totals after a real completion, the card opened from a client's page.
+- [ ] GCAL-02 (Google Meet / Zoom / video links) — backlog only, not started; needs a new owner approval.
+
 ## BUG-FIN-01 automatic payment invoices — 3 December 2026
 - [x] Phase 1–2: impact review; atomic never-reused invoice numbering; failure log with owner retry; invoice create/delete audit trail.
 - [x] Existing baseline: payment-triggered invoice routine; Factures offers issue/payment date filtering. AC-10 remains incomplete because Payment Audit still has a legacy meeting fallback.
