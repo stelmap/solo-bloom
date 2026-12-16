@@ -61,3 +61,32 @@ Evidence (owner account, read-only, all writes and sync calls blocked; first Sav
 | Busy time beside a meeting and two overlapping busy blocks | both visible (screenshot) |
 
 Automated: `src/test/googleCalendarImport.test.ts` 11/11, `sync_test.ts` 12/12. Not verified: a real first Save against Google (the long-import case was simulated).
+
+## Public booking link vs Google busy time — audit, 16 Dec 2026 (15:30 UTC)
+
+Finding: no defect in slot filtering or in the server-side recheck. One wording defect fixed in the app (see below).
+
+How it works (read from the live database routines and the import code):
+- `public_get_available_slots` = base slots (working hours on the duration+buffer grid, minimum notice, horizon, non-working days, manual blocks, every non-cancelled meeting incl. group meetings, pending/needs-linking/confirmed requests) minus any slot whose own duration overlaps stored Google busy time of an enabled connection.
+- `public_create_booking` repeats the Google check under the same per-practice lock as the base routine, then the base routine re-checks everything else before saving. Visitors cannot call the base routines directly (no execute right).
+- Import stores times only; free, cancelled, declined, working-location, birthday and Solo .Bizz's own exported events are skipped; recurring events arrive as single occurrences; all-day busy covers whole practice days.
+
+Live, read-only (owner's own practice, real imported data; nothing written):
+- Offered slots vs an independent recomputation from working hours, 87 meetings (13 group), 516 busy ranges: 132 = 132, 0 differences. 77 slots hidden only by Google (44 by partial overlap); 0 offered slots overlap Google, meetings or requests.
+- Submission on a Google-busy time with consent withheld -> "Slot no longer available"; on a free time -> "Consent required" (so nothing can be saved either way); request count 30 before and after.
+- Public page: 12 days / 43 times shown exactly as served; 19 Google-busy times absent; no "Busy"/"Google" text.
+- Not covered by live data: manual blocks, non-working days and open requests (none upcoming on this practice).
+
+Mocked (no Google, no email, no saved records):
+- Vitest `googleBusyPublicSlots.test.ts` 9/9; `googleCalendarImport` 11/11; `googleCalendarEvent` 5/5; `publicSlots` 14/14. Deno `sync_test.ts` 12/12; group application handler 9/9.
+- Browser with stubbed responses: time taken while the form is open -> refused, message shown, list refreshed, no email requested; free time -> confirmation, owner notification and visitor email each requested once.
+
+Fixed: the "time just booked" notice showed "Something went wrong" under its title instead of "Please pick another available time" (`PublicBookingPage.tsx`).
+
+Open, needs approval (function deployment or database change) — nothing applied:
+1. The 180-day import window is re-read only when a calendar changes; add a daily full re-read (also picks up a changed practice timezone).
+2. A Google event created minutes before a submission is unknown until the next push or 15-minute pass; a live Google check at submission would close this.
+3. Busy-time replacement is not done under the booking lock (proposed earlier, still not applied).
+4. Buffer minutes space the slot grid only; they are not kept free around Google events or meetings (existing rule).
+5. If Google access needs reconnecting, the last imported busy time keeps blocking but new events are not seen.
+Not verified: Google itself (5 of 6 selected calendars hold no busy ranges; push deliveries have no log entries), a real saved booking, real emails.

@@ -222,6 +222,8 @@ Implementation delegated to the separate “Real interactive product experience�
 - [ ] Real Google round trip (consent, export, import, push, restore) — needs the owner to connect her Google account in preview; not possible from the agent.
 - [ ] Open items needing owner decision: Google OAuth verification for the sensitive calendar scope; atomic busy-time replace under the booking lock (new database function, needs approval); email notification of conflicts.
 - [x] 2026-12-16 UAT fix: busy time loads on every Calendar visit and right after Save (import first), month view, beside meetings; see acceptance report.
+- [x] 2026-12-16 audit: public booking link respects Google busy time (live read-only 132=132 slots, submission recheck refuses busy time; mocked suites pass). Fixed the "time just booked" wording. Details in docs/google-calendar/acceptance-2026-12-16.md.
+- [ ] Waits on owner approval (deployment/database): daily full re-read of the import window; live Google check at submission; busy-time replacement under the booking lock; decision on buffer around Google events.
 - [ ] Owner approval before publishing. GCAL-02 (Google Meet) not started.
 
 ## MP-11/12/13/16/17 Group application alerts (pre-marketplace)

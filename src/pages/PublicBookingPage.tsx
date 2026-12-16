@@ -501,7 +501,7 @@ export default function PublicBookingPage() {
       const isTaken = /no longer available/i.test(error.message);
       toast({
         title: isTaken ? L.takenTitle : L.couldNotBook,
-        description: describeError(isTaken ? L.takenDesc : error.message),
+        description: isTaken ? L.takenDesc : describeError(error.message),
         variant: "destructive",
       });
       if (isTaken) {
