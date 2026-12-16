@@ -71,7 +71,8 @@ export function monthFigures(input: MonthInput): MonthFigures {
   const pendingMeetings = completed.filter((m) => outstanding(m) > 0);
   const pending = sum(pendingMeetings, outstanding);
   const charged = meetings.filter((m) => m.status === "cancelled_charged" && outstanding(m) > 0);
-  const future = meetings.filter((m) => m.status === "scheduled" && m.date > asOf && outstanding(m) > 0);
+  // A meeting still open today is expected money too; open meetings from past days are not guessed.
+  const future = meetings.filter((m) => m.status === "scheduled" && m.date >= asOf && outstanding(m) > 0);
   const expectedFuture = sum(future, outstanding);
 
   const difference = round2(received - paidExpenses);
