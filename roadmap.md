@@ -1,5 +1,21 @@
 # Roadmap
 
+## CAL-UX-04 calendar blockers — 16 December 2026 (preview only, no live migrations)
+- [ ] Three separately reviewable migration packages (per-meeting colour, cancellation notice from practice settings, charged-cancellation payment status) with SQL, rollback, impact, acceptance tests; PAY-01 atomic receipt dependency reviewed separately.
+- [ ] Safe calendar-only improvements without database changes; pair meetings and group supervision checked with synthetic records.
+
+## DASH-QA-01 Dashboard/Calendar mismatches — 16 December 2026 (preview only)
+- [ ] One eligible-debt dataset for Dashboard, Calendar follow-up and filtered Payments; meetings and distinct clients labelled separately; loading/error never shown as zero.
+- [ ] Dashboard unpaid list: 3 rows without the finance module ("Показано 3 з N"), all rows with it; gate by the existing entitlement.
+- [ ] "Розклад на сьогодні" shows the Calendar lifecycle status; "Зараз" stays a time hint; refresh after Calendar changes.
+- [ ] Visual: smaller Dashboard headings; Calendar grid lines, blocked-time shading and "Новий запис" contrast.
+
+## FIN-UX-01 implementation on real screens — owner decisions D1–D10 approved 16 December 2026 (preview only)
+- [ ] Practice Overview, forecast (before and after taxes), costs on real data hooks; paid expenses by actual payment date; empty month = not entered.
+- [ ] Client create/edit: three blocks, existing source dictionary with suggested options created on first use, Special conditions collapsed, Telegram field preserved.
+- [ ] Public page tracking (D6): migration plan for visitors, views, booking clicks, page vs direct origin, owner-scoped aggregates — approved in principle, present exact plan.
+- [ ] Open: D4 group unit to confirm, D8 refunds/multicurrency audit, ANA-PROD-01 dependency for internal/test exclusion, gross revenue goal source.
+
 ## GCAL-02 video meeting links — requested 16 December 2026 (owner scope correction: required)
 - [ ] Online / in-person format, manual HTTPS link (Zoom/Teams/other), automatic Google Meet through the connected calendar, pending/error/retry, default provider + per-meeting override, join/copy/edit in the appointment card, link kept on reschedule, one link per group occurrence, separate links per recurring occurrence, confirmed bookings only, link in Google event and existing client emails. No native Zoom sign-in, no video hosting.
 - [ ] Waits on owner approval if new database columns, Google permissions or credentials are needed (see latest report).

@@ -6,7 +6,7 @@ import { invalidatePrepaid } from "@/components/clients/PrepaidSessionsCard";
 import { PaymentMethodPicker } from "@/components/payments/PaymentMethodPicker";
 import { pmCopy } from "@/components/payments/paymentMethodsCopy";
 import { AddPaymentDialog } from "@/components/payments/AddPaymentDialog";
-import { completionRoute, meetingPaymentSummary, sessionPaymentView, meetingCardCopy, cancellationRule, cancelReasonLabel, DEFAULT_CANCELLATION_NOTICE_HOURS, type CancelKind } from "@/lib/meetingCard";
+import { completionRoute, meetingPaymentSummary, sessionPaymentView, meetingCardCopy, cancellationRule, cancelReasonLabel, effectiveNoticeHours, type CancelKind } from "@/lib/meetingCard";
 import { practiceClock } from "@/lib/calendarClock";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -47,7 +47,8 @@ import {
 } from "@/hooks/useData";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
-import { useGroupAttendance, useUpdateAttendance, useGroup, useGroupMembers, useCompleteGroupSession, useGroupSessionPayments } from "@/hooks/useGroups";
+import { useGroupAttendance, useUpdateAttendance, useGroup, useGroupMembers, useCompleteGroupSession, useGroupSessionPayments, useUpdateSupervisionParticipation } from "@/hooks/useGroups";
+import { groupsText } from "@/i18n/groupsExtra";
 import { PaymentEditDialog } from "@/components/PaymentEditDialog";
 import { FlexiblePriceCompleteDialog } from "@/components/FlexiblePriceCompleteDialog";
 import { showsFlexibleLabel } from "@/lib/flexiblePrice";
@@ -164,6 +165,7 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
   const { data: groupMembers = [] } = useGroupMembers(groupId);
   const { data: existingPayments = [] } = useGroupSessionPayments(groupSessionId);
   const updateAttendance = useUpdateAttendance();
+  const updateSupervision = useUpdateSupervisionParticipation();
   const completeGroupSession = useCompleteGroupSession();
   const createPriceChange = useCreatePriceChange();
 
@@ -833,8 +835,12 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
   const usedMethods = Array.from(new Set((existingAllocations ?? [])
     .filter((r: any) => Number(r.allocated_amount || 0) > 0 && r.income?.payment_method)
     .map((r: any) => storedMethodLabel(r.income, t as any)))) as string[];
+  // Meeting value → practice setting → 24 h; neither is stored yet, so this is 24 h today.
+  const noticeHours = effectiveNoticeHours((apt as any).cancellation_notice_hours, (profile as any)?.cancellation_notice_hours);
+  const isSupervisionGroup = (groupData as any)?.group_type === "supervision";
+  const gx = groupsText(lang);
   const cancelRule = cancelKind
-    ? cancellationRule({ kind: cancelKind, startMs: Date.parse(apt.scheduled_at), nowMs: practiceClock((profile as any)?.timezone).wallClockMs })
+    ? cancellationRule({ kind: cancelKind, startMs: Date.parse(apt.scheduled_at), noticeHours, nowMs: practiceClock((profile as any)?.timezone).wallClockMs })
     : null;
   const markAllPresent = async () => {
     try {
@@ -1352,7 +1358,7 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
                 )}
                 <div className="flex justify-between">
                   <span className="flex items-center gap-2.5 text-muted-foreground"><Ban className="h-4 w-4" />{MC.cancelPolicy}</span>
-                  <span data-testid="meeting-cancel-policy" className="font-medium text-foreground text-right">{MC.cancelPolicyValue.replace("{hours}", String(DEFAULT_CANCELLATION_NOTICE_HOURS))}</span>
+                  <span data-testid="meeting-cancel-policy" className="font-medium text-foreground text-right">{MC.cancelPolicyValue.replace("{hours}", String(noticeHours))}</span>
                 </div>
                 {apt.cancellation_reason && (
                   <div className="flex justify-between">
@@ -1455,6 +1461,21 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
                               )}
                             </div>
                           </div>
+                          <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                          {isSupervisionGroup && (
+                            <Select value={att.supervision_participation ?? "not_applicable"} disabled={isCancelled}
+                              onValueChange={async (v) => {
+                                try { await updateSupervision.mutateAsync({ id: att.id, value: v }); }
+                                catch (e: any) { toast({ title: t("common.error"), description: describeError(e.message), variant: "destructive" }); }
+                              }}>
+                              <SelectTrigger data-testid="supervision-participation" aria-label={gx.supervision} className="w-32 h-7 text-xs"><SelectValue /></SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="active_work">{gx.supActive}</SelectItem>
+                                <SelectItem value="observer">{gx.supObserver}</SelectItem>
+                                <SelectItem value="not_applicable">{gx.supNA}</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          )}
                           <Select
                             value={displayStatus}
                             disabled={isCancelled}
@@ -1476,6 +1497,7 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
                               {isCancelled && <SelectItem value="n_a">{t("groups.n_a")}</SelectItem>}
                             </SelectContent>
                           </Select>
+                          </div>
                         </div>
                       );
                     })}
@@ -1837,12 +1859,12 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
               </span>
             </button>
               )}
-              <p className="pt-1 text-xs text-muted-foreground">{MC.cancelPolicy}: {MC.cancelPolicyValue.replace("{hours}", String(DEFAULT_CANCELLATION_NOTICE_HOURS))}</p>
+              <p className="pt-1 text-xs text-muted-foreground">{MC.cancelPolicy}: {MC.cancelPolicyValue.replace("{hours}", String(noticeHours))}</p>
             </div>
           ) : cancelRule.charge === "never" ? (
             <div className="space-y-3">
               <p data-testid="cancel-rule-note" className="text-sm text-muted-foreground">
-                {cancelKind === "therapist" ? MC.cancelTherapistNote : MC.cancelEarly.replace("{hours}", String(DEFAULT_CANCELLATION_NOTICE_HOURS))}
+                {cancelKind === "therapist" ? MC.cancelTherapistNote : MC.cancelEarly.replace("{hours}", String(noticeHours))}
               </p>
               <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                 <Button variant="outline" onClick={() => setCancelKind(null)} disabled={cancelAppointment.isPending}>{t("common.back")}</Button>
@@ -1855,7 +1877,7 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
           ) : (
             <div className="space-y-2">
               <p data-testid="cancel-rule-note" className="text-sm text-muted-foreground">
-                {cancelKind === "no_show" ? MC.noShowAsk : MC.cancelLate.replace("{hours}", String(DEFAULT_CANCELLATION_NOTICE_HOURS))}
+                {cancelKind === "no_show" ? MC.noShowAsk : MC.cancelLate.replace("{hours}", String(noticeHours))}
               </p>
             <button
               type="button"

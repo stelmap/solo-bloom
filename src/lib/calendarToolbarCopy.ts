@@ -8,6 +8,7 @@ export type CalToolbarCopy = {
   payment: string; allPayments: string; payPaid: string; payAwaiting: string; payUnpaid: string;
   reset: string; autosave: string; settings: string; activeFilters: (n) => string; close: string;
   stScheduled: string; stConfirmed: string; stCompleted: string; stCancelled: string; stNoShow: string;
+  earlySection: string; earlyBadge: string; unpaidSummary: string; unpaidLoadError: string;
   unpaidTitle: string; unpaidHint: string; unpaidEmpty: string; price: string; paid: string; left: string; addPayment: string;
   help: string;
 };
@@ -21,6 +22,7 @@ const uk: CalToolbarCopy = {
   payment: "Оплата", allPayments: "Усі", payPaid: "Оплачено", payAwaiting: "Очікує оплати", payUnpaid: "Не оплачено",
   reset: "Скинути фільтри", autosave: "Зміни зберігаються автоматично", settings: "Налаштування календаря", activeFilters: (n) => `Активних фільтрів: ${n}`, close: "Закрити",
   stScheduled: "Заплановано", stConfirmed: "Підтверджено", stCompleted: "Завершено", stCancelled: "Скасовано", stNoShow: "Неявка",
+  earlySection: "Закрито наперед — час зустрічі ще не настав", earlyBadge: "Ще не настав час", unpaidSummary: "Зустрічей і нарахувань: {n} · клієнтів: {c}", unpaidLoadError: "Не вдалося завантажити неоплачені зустрічі.",
   unpaidTitle: "Неоплачені зустрічі", unpaidHint: "Завершені зустрічі, за які залишилася сума до сплати", unpaidEmpty: "Немає неоплачених зустрічей", price: "Вартість", paid: "Сплачено", left: "Залишок", addPayment: "Внести оплату",
   help: "Допомога",
 };
@@ -33,6 +35,7 @@ const ru: CalToolbarCopy = {
   payment: "Оплата", allPayments: "Все", payPaid: "Оплачено", payAwaiting: "Ожидает оплаты", payUnpaid: "Не оплачено",
   reset: "Сбросить фильтры", autosave: "Изменения сохраняются автоматически", settings: "Настройки календаря", activeFilters: (n) => `Активных фильтров: ${n}`, close: "Закрыть",
   stScheduled: "Запланировано", stConfirmed: "Подтверждено", stCompleted: "Завершено", stCancelled: "Отменено", stNoShow: "Неявка",
+  earlySection: "Закрыто заранее — время встречи ещё не наступило", earlyBadge: "Время ещё не наступило", unpaidSummary: "Встреч и начислений: {n} · клиентов: {c}", unpaidLoadError: "Не удалось загрузить неоплаченные встречи.",
   unpaidTitle: "Неоплаченные встречи", unpaidHint: "Завершённые встречи с остатком к оплате", unpaidEmpty: "Нет неоплаченных встреч", price: "Стоимость", paid: "Оплачено", left: "Остаток", addPayment: "Внести оплату",
   help: "Помощь",
 };
@@ -45,6 +48,7 @@ const en: CalToolbarCopy = {
   payment: "Payment", allPayments: "All", payPaid: "Paid", payAwaiting: "Awaiting payment", payUnpaid: "Unpaid",
   reset: "Reset filters", autosave: "Changes are saved automatically", settings: "Calendar settings", activeFilters: (n) => `${n} active ${n === 1 ? "filter" : "filters"}`, close: "Close",
   stScheduled: "Scheduled", stConfirmed: "Confirmed", stCompleted: "Completed", stCancelled: "Cancelled", stNoShow: "No-show",
+  earlySection: "Closed early — the meeting time has not come yet", earlyBadge: "Not due yet", unpaidSummary: "Meetings and charges: {n} · clients: {c}", unpaidLoadError: "Could not load unpaid meetings.",
   unpaidTitle: "Unpaid meetings", unpaidHint: "Completed meetings with an amount still due", unpaidEmpty: "No unpaid meetings", price: "Price", paid: "Paid", left: "Remaining", addPayment: "Record payment",
   help: "Help",
 };
@@ -57,6 +61,7 @@ const pl: CalToolbarCopy = {
   payment: "Płatność", allPayments: "Wszystkie", payPaid: "Opłacone", payAwaiting: "Oczekuje na płatność", payUnpaid: "Nieopłacone",
   reset: "Wyczyść filtry", autosave: "Zmiany zapisują się automatycznie", settings: "Ustawienia kalendarza", activeFilters: (n) => `Aktywne filtry: ${n}`, close: "Zamknij",
   stScheduled: "Zaplanowane", stConfirmed: "Potwierdzone", stCompleted: "Zakończone", stCancelled: "Anulowane", stNoShow: "Nieobecność",
+  earlySection: "Zamknięte wcześniej — termin jeszcze nie nadszedł", earlyBadge: "Jeszcze nie w terminie", unpaidSummary: "Spotkań i opłat: {n} · klientów: {c}", unpaidLoadError: "Nie udało się wczytać nieopłaconych spotkań.",
   unpaidTitle: "Nieopłacone spotkania", unpaidHint: "Zakończone spotkania z kwotą do zapłaty", unpaidEmpty: "Brak nieopłaconych spotkań", price: "Cena", paid: "Zapłacono", left: "Pozostało", addPayment: "Dodaj płatność",
   help: "Pomoc",
 };
@@ -69,6 +74,7 @@ const de: CalToolbarCopy = {
   payment: "Zahlung", allPayments: "Alle", payPaid: "Bezahlt", payAwaiting: "Zahlung ausstehend", payUnpaid: "Unbezahlt",
   reset: "Filter zurücksetzen", autosave: "Änderungen werden automatisch gespeichert", settings: "Kalendereinstellungen", activeFilters: (n) => `${n} ${n === 1 ? "aktiver Filter" : "aktive Filter"}`, close: "Schließen",
   stScheduled: "Geplant", stConfirmed: "Bestätigt", stCompleted: "Abgeschlossen", stCancelled: "Storniert", stNoShow: "Nicht erschienen",
+  earlySection: "Vorab abgeschlossen — der Termin liegt noch in der Zukunft", earlyBadge: "Noch nicht fällig", unpaidSummary: "Termine und Gebühren: {n} · Klient:innen: {c}", unpaidLoadError: "Unbezahlte Termine konnten nicht geladen werden.",
   unpaidTitle: "Unbezahlte Termine", unpaidHint: "Abgeschlossene Termine mit noch offenem Betrag", unpaidEmpty: "Keine unbezahlten Termine", price: "Preis", paid: "Bezahlt", left: "Verbleibend", addPayment: "Zahlung erfassen",
   help: "Hilfe",
 };
@@ -81,6 +87,7 @@ const fr: CalToolbarCopy = {
   payment: "Paiement", allPayments: "Tous", payPaid: "Payé", payAwaiting: "En attente de paiement", payUnpaid: "Impayé",
   reset: "Réinitialiser les filtres", autosave: "Les modifications sont enregistrées automatiquement", settings: "Paramètres du calendrier", activeFilters: (n) => `${n} filtre${n > 1 ? "s" : ""} actif${n > 1 ? "s" : ""}`, close: "Fermer",
   stScheduled: "Planifié", stConfirmed: "Confirmé", stCompleted: "Terminé", stCancelled: "Annulé", stNoShow: "Absence",
+  earlySection: "Clôturé à l’avance — l’heure du rendez-vous n’est pas encore passée", earlyBadge: "Pas encore échu", unpaidSummary: "Rendez-vous et frais : {n} · clients : {c}", unpaidLoadError: "Impossible de charger les rendez-vous impayés.",
   unpaidTitle: "Rendez-vous impayés", unpaidHint: "Rendez-vous terminés avec un montant restant dû", unpaidEmpty: "Aucun rendez-vous impayé", price: "Prix", paid: "Payé", left: "Reste", addPayment: "Enregistrer un paiement",
   help: "Aide",
 };

@@ -14,13 +14,15 @@ import { useBookingRequests } from "@/hooks/useBookingInbox";
 import { usePendingGroupApplications } from "@/hooks/useGroups";
 import { groupApplicationsPath, pendingApplicationRows, pendingApplicationsPath } from "@/lib/groupApplications";
 import { usePrepaidSummaries } from "@/hooks/usePrepaidSessions";
-import { unpaidPaymentRows } from "@/lib/unpaidPaymentRows";
+import { unpaidPaymentRows, splitUnpaidRows } from "@/lib/unpaidPaymentRows";
+import { usePracticeAccess } from "@/hooks/usePracticeAccess";
+import { hasFeature } from "@/lib/planFeatures";
 import { useBookingLink } from "@/hooks/usePracticeProfile";
 import { bookingShareUrl } from "@/lib/therapistProfile";
 import { toast } from "@/hooks/use-toast";
 import { formatScheduledTime } from "@/lib/timeFormat";
 import { Skeleton } from "@/components/ui/skeleton";
-import { autoWindowStart, firstName, greetingPart, incomeProgress, scheduleState, SCHEDULE_WINDOW } from "@/lib/dashboardSchedule";
+import { autoWindowStart, firstName, greetingPart, incomeProgress, scheduleState, SCHEDULE_WINDOW, meetingLifecycle, todayRowKey, unpaidRowsForAccess } from "@/lib/dashboardSchedule";
 
 type Props = { stats: any; onOpenWidget: (widget: string, path: string) => void };
 
@@ -124,8 +126,9 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
   const todaySessions = useMemo(() => {
     const map = new Map<string, any>();
     for (const a of allAppointments) {
-      if (String(a.scheduled_at).slice(0, 10) !== todayKey || a.status === "cancelled") continue;
-      const key = a.group_session_id ? `g:${a.group_session_id}` : `c:${a.client_id ?? ""}@${a.scheduled_at}`;
+      // Same lifecycle as Calendar: cancelled meetings stay visible with their own label.
+      if (String(a.scheduled_at).slice(0, 10) !== todayKey) continue;
+      const key = todayRowKey(a);
       if (!map.has(key)) map.set(key, a);
     }
     return Array.from(map.values())
@@ -156,15 +159,21 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
   const groupApps = useMemo(() => pendingApplicationRows((groupAppsQ.data ?? []) as any[]), [groupAppsQ.data]);
   const groupAppsAll = pendingApplicationsPath(groupApps);
 
-  // Same participant-level ledger as Payments → Unpaid; future meetings are not overdue.
-  const unpaid = useMemo(() => unpaidPaymentRows((expectedQ.data ?? []) as any[]).map(({ debt, remaining }: any) => ({
+  // One scope shared with Calendar and Payments → Unpaid (splitUnpaidRows): meetings whose
+  // time has passed are due; meetings closed before their start are a separate labelled group.
+  const unpaidSplit = useMemo(() => splitUnpaidRows(unpaidPaymentRows((expectedQ.data ?? []) as any[]), nowWall), [expectedQ.data, nowWall]);
+  const unpaid = useMemo(() => unpaidSplit.due.map(({ debt, remaining }: any) => ({
     id: debt.id,
-    name: debt.clients?.name ?? debt.group_sessions?.groups?.name ?? "—",
-    scheduled_at: debt.scheduled_at ?? debt.appointments?.scheduled_at ?? debt.group_sessions?.appointments?.scheduled_at ?? null,
+    name: debt.clients?.name ?? debt.appointments?.services?.name ?? "—",
+    scheduled_at: debt.appointments?.scheduled_at ?? null,
     remaining: Number(remaining) || 0,
-  })).filter((r) => !r.scheduled_at || new Date(r.scheduled_at).getTime() <= nowWall)
-    .sort((a, b) => String(b.scheduled_at ?? "").localeCompare(String(a.scheduled_at ?? ""))), [expectedQ.data, nowWall]);
-  const unpaidTotal = Math.round(unpaid.reduce((s, r) => s + r.remaining, 0) * 100) / 100;
+  })).sort((a, b) => String(b.scheduled_at ?? "").localeCompare(String(a.scheduled_at ?? ""))), [unpaidSplit]);
+  const unpaidTotal = unpaidSplit.dueTotal;
+  // Same effective entitlement that opens Finance; while it is loading the short list is used.
+  const accessQ = usePracticeAccess();
+  const hasFinance = hasFeature(accessQ.data as any, "finances");
+  const unpaidView = unpaidRowsForAccess(unpaid, hasFinance);
+  const UNPAID_PATH = "/payments?filter=unpaid";
 
   const noNext = useMemo(() => {
     // Stored times are practice wall clocks labelled UTC; compare with the practice clock.
@@ -213,8 +222,11 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
     },
     {
       key: "unpaid", icon: Wallet, tone: "text-warning bg-warning/15", title: D.unpaid, count: unpaid.length,
-      sub: fill(D.unpaidSub, { n: unpaid.length, amount: money(unpaidTotal) }), viewAll: "/payments?tab=pending&range=all",
-      rows: unpaid.map<Row>((r) => ({ id: r.id, title: r.name, meta: shortDate(r.scheduled_at), amount: money(r.remaining), onClick: () => onOpenWidget("unpaid_sessions", "/payments?tab=pending&range=all") })),
+      sub: fill(unpaidSplit.dueClients === 1 ? D.unpaidMetaOne : D.unpaidMeta, { amount: money(unpaidTotal), c: unpaidSplit.dueClients }), viewAll: UNPAID_PATH,
+      note: unpaidSplit.early.length > 0 ? fill(D.unpaidEarly, { n: unpaidSplit.early.length, amount: money(unpaidSplit.earlyTotal) }) : undefined,
+      limit: unpaidView.rows.length, canViewAll: unpaidView.canViewAll,
+      footer: unpaidView.capped ? `${fill(D.shownOf, { a: unpaidView.rows.length, n: unpaidView.total })} · ${D.unpaidLocked}` : undefined,
+      rows: unpaidView.rows.map<Row>((r) => ({ id: r.id, title: r.name, meta: shortDate(r.scheduled_at), amount: money(r.remaining), onClick: () => onOpenWidget("unpaid_sessions", UNPAID_PATH) })),
     },
     {
       key: "noNext", icon: Users, tone: "text-primary bg-primary/10", title: D.noNext, count: noNext.length, sub: D.noNextSub,
@@ -226,7 +238,7 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
       sub: fill(D.prepaidSub, { n: prepaidEnding.length }), viewAll: "/clients?filter=prepaidLow",
       rows: prepaidEnding.map<Row>((c) => ({ id: c.id, title: c.name, meta: fill(D.left, { n: c.balance }), onClick: () => onOpenWidget("prepaid_low", `/clients/${c.id}`) })),
     },
-  ].filter((c) => c.count > 0);
+  ].filter((c) => c.count > 0) as Array<{ key: string; icon: any; tone: string; title: string; count: number; sub: string; viewAll: string; rows: Row[]; note?: string; limit?: number; canViewAll?: boolean; footer?: string }>;
   const [openKey, setOpenKey] = useState<string | null>(null);
   const attentionPending = appts.isPending || clientsQ.isPending || requestsQ.isPending || groupAppsQ.isPending || expectedQ.isPending;
   const attentionError = appts.error || clientsQ.error || requestsQ.error || groupAppsQ.error || expectedQ.error;
@@ -238,6 +250,14 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
     { icon: Percent, value: occupancy, label: D.occupancy },
   ];
 
+  const lifeLabel = { booked: D.stBooked, confirmed: D.stConfirmed, completed: D.completed, no_show: D.stNoShow, cancelled: D.stCancelled } as const;
+  const LIFE_TONE = {
+    booked: "border-border bg-background text-foreground",
+    confirmed: "border-state-confirmed/40 bg-state-confirmed/15 text-foreground",
+    completed: "border-transparent bg-muted-foreground/15 text-foreground",
+    no_show: "border-destructive/30 bg-destructive/10 text-destructive",
+    cancelled: "border-border bg-muted text-muted-foreground",
+  } as const;
   const headerIcon = (Icon: any, tone = "bg-muted text-muted-foreground") => (
     <div className={cn("h-9 w-9 rounded-xl flex items-center justify-center shrink-0", tone)}><Icon className="h-4 w-4" /></div>
   );
@@ -245,7 +265,7 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
   return (
     <div className="dashboard-workspace h-full overflow-y-auto lg:overflow-hidden flex flex-col gap-4">
       <header className="shrink-0">
-        <h1 className="text-2xl xl:text-[30px] font-bold tracking-tight text-foreground leading-tight">{greeting} <span className="inline-block text-2xl" aria-hidden="true">👋</span></h1>
+        <h1 className="text-xl xl:text-2xl font-bold tracking-tight text-foreground leading-tight">{greeting} <span className="inline-block text-xl" aria-hidden="true">👋</span></h1>
         <p className="mt-1 text-base text-foreground/80">{D.subtitle}</p>
       </header>
 
@@ -253,12 +273,12 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
         <div className="contents lg:flex lg:flex-col lg:gap-4 lg:min-h-0">
           {/* Practice this month */}
           <Card className="order-1 lg:order-none px-3 xl:px-4 py-3 shrink-0 lg:h-[202px]">
-            <div className="flex items-center gap-3 mb-2">{headerIcon(BarChart3)}<h2 className="text-lg xl:text-xl font-bold tracking-tight text-foreground">{D.practice}</h2></div>
+            <div className="flex items-center gap-3 mb-2">{headerIcon(BarChart3)}<h2 className="text-base xl:text-lg font-bold tracking-tight text-foreground">{D.practice}</h2></div>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 lg:h-[132px]">
               {kpis.map((k) => (
                 <div key={k.label} className="dashboard-kpi rounded-2xl px-2 py-2.5 flex flex-col items-center justify-center text-center min-w-0">
                   <div className="h-9 w-9 rounded-full bg-primary-soft text-primary flex items-center justify-center mb-1"><k.icon className="h-4 w-4" /></div>
-                  {appts.isPending || (k.label === D.occupancy && !stats) ? <Skeleton className="h-6 w-12" /> : <p className="text-2xl font-bold tabular-nums text-foreground whitespace-nowrap leading-tight">{k.value}</p>}
+                  {appts.isPending || (k.label === D.occupancy && !stats) ? <Skeleton className="h-6 w-12" /> : <p className="text-xl font-bold tabular-nums text-foreground whitespace-nowrap leading-tight">{k.value}</p>}
                   <p className="mt-1 text-xs xl:text-sm text-muted-foreground leading-snug">{k.label}</p>
                   {k.sub && !appts.isPending && <p className="text-[11px] text-muted-foreground leading-snug">{k.sub}</p>}
                 </div>
@@ -272,7 +292,7 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
             <div className="px-4 pt-3 pb-2 flex flex-wrap items-start gap-x-3 gap-y-1 shrink-0">
               {headerIcon(CalendarDays)}
               <div className="min-w-0 flex-1">
-                <h2 className="text-lg xl:text-xl font-bold tracking-tight text-foreground">{D.today}</h2>
+                <h2 className="text-base xl:text-lg font-bold tracking-tight text-foreground">{D.today}</h2>
               </div>
               <p className="text-sm font-semibold text-muted-foreground capitalize whitespace-nowrap">{todayLabel}</p>
               <p className="w-full flex items-center gap-2 text-xs xl:text-sm text-foreground/80 break-words"><Clock className="h-3.5 w-3.5 shrink-0" />{D.tz}: {tz || Intl.DateTimeFormat().resolvedOptions().timeZone}</p>
@@ -304,9 +324,10 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
                     const state = scheduleState({ start, end }, nowMin);
                     const isGroup = !!a.group_session_id;
                     const groupName = a.group_sessions?.groups?.name ?? a.canonical_group_sessions?.[0]?.groups?.name;
+                    const life = meetingLifecycle(a.status);
                     const title = (isGroup ? (groupName ? `${D.group}: ${groupName}` : a.clients?.name) : a.clients?.name ?? groupName) ?? "—";
                     return (
-                      <li key={a.id}>
+                      <li key={a.id} data-testid="today-row">
                         <button
                           onClick={() => navigate(`/calendar?appointmentId=${a.id}`)}
                           className={cn(
@@ -322,12 +343,12 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
                           </div>
                           <div className={cn("h-9 w-9 rounded-full flex items-center justify-center shrink-0", isGroup ? "bg-primary/10 text-primary" : "bg-accent-soft text-state-confirmed")}><Users className="h-4 w-4" /></div>
                           <div className="flex-1 min-w-0">
-                            <p className="text-sm font-bold text-foreground truncate">{title}</p>
+                            <p className={cn("text-sm font-bold text-foreground truncate", life === "cancelled" && "line-through text-muted-foreground")}>{title}</p>
                             <p className="text-xs text-foreground/80 truncate">{a.services?.name ?? "—"}</p>
                           </div>
-                          {a.status === "completed" && (
-                            <span title={D.completed} className="h-6 w-6 rounded-full bg-muted-foreground/70 text-background flex items-center justify-center shrink-0"><Check className="h-3.5 w-3.5" /></span>
-                          )}
+                          <span data-testid="today-status" data-status={life} className={cn("inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap shrink-0", LIFE_TONE[life])}>
+                            {life === "completed" && <Check className="h-3 w-3" />}{lifeLabel[life]}
+                          </span>
                         </button>
                       </li>
                     );
@@ -360,7 +381,7 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
                 {headerIcon(Coins, "bg-primary/10 text-primary")}
-                <div className="min-w-0"><h2 className="text-lg xl:text-xl font-bold tracking-tight text-foreground leading-tight">{D.income}</h2><p className="text-xs text-muted-foreground">{rangeLabel}</p></div>
+                <div className="min-w-0"><h2 className="text-base xl:text-lg font-bold tracking-tight text-foreground leading-tight">{D.income}</h2><p className="text-xs text-muted-foreground">{rangeLabel}</p></div>
               </div>
               <button onClick={() => navigate("/finances")} className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-primary text-primary-foreground px-2.5 py-2 text-xs font-semibold hover:opacity-90">
                 {D.finances} <ArrowRight className="h-3.5 w-3.5" />
@@ -389,7 +410,7 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
           <Card id="needs-attention" className="order-3 lg:order-none flex flex-col lg:flex-1 lg:min-h-0 overflow-hidden scroll-mt-20">
             <div className="px-4 pt-3 pb-2 flex items-center gap-2.5 shrink-0">
               {headerIcon(Bell, "bg-primary/10 text-primary")}
-              <h2 className="text-lg xl:text-xl font-bold tracking-tight text-foreground flex-1">{D.attention}</h2>
+              <h2 className="text-base xl:text-lg font-bold tracking-tight text-foreground flex-1">{D.attention}</h2>
               {!attentionPending && !attentionError && categories.length > 0 && (
                 <span className="h-6 min-w-6 px-2 rounded-full bg-primary text-primary-foreground text-xs font-bold flex items-center justify-center tabular-nums">{categories.length}</span>
               )}
@@ -408,10 +429,11 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
                 return (
                   <div key={c.key} className={cn("dashboard-attention-row rounded-2xl flex flex-col", open && "min-h-0 shrink")}>
                     <button
+                      data-testid={`att-${c.key}-toggle`}
                       aria-expanded={open}
                       aria-controls={`att-${c.key}`}
                       onClick={() => setOpenKey(open ? null : c.key)}
-                      className="w-full text-left flex items-center gap-2.5 px-3 py-3 hover:bg-muted/40 rounded-2xl shrink-0"
+                      className="w-full text-left flex items-center gap-2.5 px-3 py-2.5 hover:bg-muted/40 rounded-2xl shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <div className={cn("h-10 w-10 rounded-full flex items-center justify-center shrink-0", c.tone)}><c.icon className="h-4 w-4" /></div>
                       <div className="flex-1 min-w-0">
@@ -421,9 +443,9 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
                       <ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform shrink-0", open && "rotate-180")} />
                     </button>
                     {open && (
-                      <div id={`att-${c.key}`} className="min-h-0 overflow-y-auto border-t border-border">
+                      <div id={`att-${c.key}`} data-testid={`att-${c.key}`} className="min-h-0 max-h-72 overflow-y-auto border-t border-border">
                         <ul className="divide-y divide-border">
-                          {c.rows.slice(0, 5).map((r) => (
+                          {c.rows.slice(0, c.limit ?? 5).map((r) => (
                             <li key={r.id}>
                               <button onClick={r.onClick} className="w-full text-left flex items-center gap-2 px-3 py-2 hover:bg-muted/40">
                                 <div className="flex-1 min-w-0">
@@ -436,9 +458,11 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
                             </li>
                           ))}
                         </ul>
-                        {c.count > 5 && (
-                          <button onClick={() => onOpenWidget(`${c.key}_view_all`, c.viewAll)} className="w-full px-3 py-2 text-xs font-semibold text-primary text-left border-t border-border hover:bg-muted/40">
-                            {D.viewAll} ({c.count})
+                        {c.note && <p data-testid={`att-${c.key}-note`} className="px-3 py-2 text-xs text-muted-foreground border-t border-border">{c.note}</p>}
+                        {c.footer && <p data-testid={`att-${c.key}-footer`} className="px-3 py-2 text-xs font-medium text-muted-foreground border-t border-border">{c.footer}</p>}
+                        {(c.key === "unpaid" ? !!c.canViewAll && c.count > 0 : c.count > 5) && (
+                          <button data-testid={`att-${c.key}-view-all`} onClick={() => onOpenWidget(`${c.key}_view_all`, c.viewAll)} className="w-full px-3 py-2 text-xs font-semibold text-primary text-left border-t border-border hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                            {D.viewAll}{c.key === "unpaid" ? "" : ` (${c.count})`}
                           </button>
                         )}
                       </div>

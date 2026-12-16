@@ -113,6 +113,20 @@ export function sessionReceiptSplit(amount: number, outstanding: number): { toSe
 /** Free-cancellation notice used until the practice can store its own value (needs a database field). */
 export const DEFAULT_CANCELLATION_NOTICE_HOURS = 24;
 
+/**
+ * Notice hours that apply to one meeting: the meeting's own value, else the practice
+ * setting, else the default. Neither value is stored yet (CAL-UX-04 package 2), so
+ * today this always returns the default; invalid or negative values are ignored.
+ */
+export function effectiveNoticeHours(meetingHours?: unknown, practiceHours?: unknown): number {
+  for (const v of [meetingHours, practiceHours]) {
+    if (v === null || v === undefined || v === "") continue;
+    const n = Number(v);
+    if (Number.isFinite(n) && n >= 0 && n <= 720) return n;
+  }
+  return DEFAULT_CANCELLATION_NOTICE_HOURS;
+}
+
 export type CancelKind = "client" | "therapist" | "no_show";
 export type CancelReasonCode = "cancelled_by_therapist" | "cancelled_by_client_early" | "cancelled_by_client_late" | "no_show";
 

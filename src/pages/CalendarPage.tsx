@@ -56,7 +56,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { useCalendarPrefs, countActiveQuickFilters } from "@/hooks/useCalendarPrefs";
 import { useExpectedPayments } from "@/hooks/useData";
-import { unpaidPaymentRows } from "@/lib/unpaidPaymentRows";
+import { unpaidPaymentRows, splitUnpaidRows } from "@/lib/unpaidPaymentRows";
 import { calToolbarCopy } from "@/lib/calendarToolbarCopy";
 import { isPaid as isPaidApt, isAwaiting as isAwaitingApt } from "@/lib/paymentClassifiers";
 import { CreditCard, Link2, UserRound } from "lucide-react";
@@ -393,7 +393,7 @@ export default function CalendarPage() {
   const { user } = useAuth();
   const { prefs: calPrefs, update: updateCalPrefs, setFilters: setQuickFilters, resetFilters: resetQuickFilters } = useCalendarPrefs(user?.id);
   const quickFilterCount = countActiveQuickFilters(calPrefs.filters);
-  const { data: expectedDebts = [] } = useExpectedPayments();
+  const { data: expectedDebts = [], isPending: expectedDebtsPending, error: expectedDebtsError } = useExpectedPayments();
   // Same participant-level ledger as Payments → Unpaid, so counts always match.
   const unpaidMeetings = useMemo(() => unpaidPaymentRows(expectedDebts as any[]), [expectedDebts]);
   const [viewPanelOpen, setViewPanelOpen] = useState(false);
@@ -1900,6 +1900,8 @@ export default function CalendarPage() {
     .filter((a) => a.status !== "cancelled" && toUTCDateStr(new Date(a.scheduled_at)) === format(agendaDate, "yyyy-MM-dd"))
     .sort((a, b) => new Date(a.scheduled_at).getTime() - new Date(b.scheduled_at).getTime());
   const nowMs = practiceClock(profile?.timezone, liveNowMs).wallClockMs;
+  // Same scope as Dashboard and Payments → Unpaid: meetings whose time has passed.
+  const unpaidSplit = splitUnpaidRows(unpaidMeetings, nowMs);
   const nextIdx = agendaSessions.findIndex((a) => new Date(a.scheduled_at).getTime() >= nowMs);
   const agendaNext = nextIdx >= 0 ? agendaSessions[nextIdx] : null;
 
@@ -2078,7 +2080,9 @@ export default function CalendarPage() {
           <div className="flex flex-wrap items-center gap-1 sm:gap-2">
             <Button variant="ghost" className="h-10 rounded-xl px-3 whitespace-nowrap" onClick={() => goFromCalendar("/payments?filter=unpaid")}>
               <CreditCard className="h-4 w-4" />
-              <span>{CT.unpaid} · <span className="tabular-nums">{unpaidMeetings.length}</span></span>
+              <span data-testid="calendar-unpaid" title={expectedDebtsError ? CT.unpaidLoadError : unpaidSplit.early.length > 0 ? `${CT.earlySection}: ${unpaidSplit.early.length}` : undefined}>
+                {CT.unpaid} · <span className="tabular-nums">{expectedDebtsError ? "!" : expectedDebtsPending ? "…" : unpaidSplit.due.length}</span>
+              </span>
             </Button>
             <span className="hidden sm:block h-5 w-px bg-border" aria-hidden="true" />
             <Button variant="ghost" className="h-10 rounded-xl px-3 whitespace-nowrap" onClick={() => setInboxOpen(true)}>
@@ -2116,7 +2120,7 @@ export default function CalendarPage() {
             )}
             <Dialog open={createOpen} onOpenChange={setCreateOpen}>
               <DialogTrigger asChild>
-                <Button className="h-10 rounded-xl"><Plus className="h-4 w-4 mr-1" /> {CT.newRecord}</Button>
+                <Button data-testid="new-appointment" className="h-10 rounded-xl px-4 text-[15px] font-semibold shadow-sm"><Plus className="h-[18px] w-[18px] mr-1" strokeWidth={2.75} /> {CT.newRecord}</Button>
               </DialogTrigger>
               <DialogContent className={cn("flex max-h-[92vh] flex-col overflow-hidden max-w-[calc(100vw-1rem)] rounded-2xl p-0 mx-2 sm:mx-0", D.maxW)}>
                 <DialogHeader className={cn(D.headPad, "shrink-0 space-y-0 text-left")}>
@@ -2153,10 +2157,10 @@ export default function CalendarPage() {
                         "relative flex h-12 flex-1 min-w-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl border-2 px-2 text-sm font-medium leading-none outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
                         !isGroupSession && !isBlockedTime
                           ? "border-foreground bg-background text-foreground font-semibold z-10"
-                          : "border-transparent bg-muted/20 text-muted-foreground hover:text-foreground"
+                          : "border-transparent bg-muted/50 text-foreground/80 hover:bg-muted hover:text-foreground"
                       )}
                     >
-                      <UserPlus className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <UserPlus className="h-4 w-4 shrink-0" strokeWidth={2.25} aria-hidden="true" />
                       <span className="truncate">{L.individualSession}</span>
                     </button>
                     <button
@@ -2170,11 +2174,11 @@ export default function CalendarPage() {
                         "relative flex h-12 flex-1 min-w-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl border-2 px-2 text-sm font-medium leading-none outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
                         isGroupSession && !isBlockedTime
                           ? "border-foreground bg-background text-foreground font-semibold z-10"
-                          : "border-transparent bg-muted/20 text-muted-foreground hover:text-foreground",
+                          : "border-transparent bg-muted/50 text-foreground/80 hover:bg-muted hover:text-foreground",
                         activeGroups.length === 0 && "opacity-50 cursor-not-allowed"
                       )}
                     >
-                      <Users className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <Users className="h-4 w-4 shrink-0" strokeWidth={2.25} aria-hidden="true" />
                       <span className="truncate">{L.groupSession}</span>
                     </button>
                     <button
@@ -2187,10 +2191,10 @@ export default function CalendarPage() {
                         "relative flex h-12 flex-1 min-w-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl border-2 px-2 text-sm font-medium leading-none outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
                         isBlockedTime
                           ? "border-foreground bg-background text-foreground font-semibold z-10"
-                          : "border-transparent bg-muted/20 text-muted-foreground hover:text-foreground"
+                          : "border-transparent bg-muted/50 text-foreground/80 hover:bg-muted hover:text-foreground"
                       )}
                     >
-                      <Ban className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <Ban className="h-4 w-4 shrink-0" strokeWidth={2.25} aria-hidden="true" />
                       <span className="truncate">{L.blockedTime}</span>
                     </button>
                   </div>
@@ -2941,7 +2945,7 @@ export default function CalendarPage() {
                     const ds = periodCapacity.dayStats[i];
                     return (
                       <th key={i} className={cn(
-                        "px-2 py-2.5 text-center border-l border-border relative group font-normal",
+                        "px-2 py-2.5 text-center border-l calendar-day-head relative group font-normal",
                         isTodayCol ? "bg-primary/[0.06]" : "",
                         dayOffStatus && "bg-destructive/[0.06]",
                       )}>
@@ -2977,8 +2981,8 @@ export default function CalendarPage() {
               <tbody>
                 {hours.map((hour) => (
                   <tr key={hour}>
-                    <td style={{ height: rowHeight }} className="sticky left-0 z-[5] bg-card text-right pr-3 border-b border-r border-border align-middle">
-                      <span className="text-xs text-muted-foreground font-medium">{fmtHour(hour)}</span>
+                    <td style={{ height: rowHeight }} className="sticky left-0 z-[5] bg-card text-right pr-3 border-b border-r calendar-hour-label align-middle">
+                      <span className="text-xs text-foreground/80 font-semibold tabular-nums">{fmtHour(hour)}</span>
                     </td>
                     {days.map((day, dayIdx) => {
                       const isDayOffCol = isDayOff(day);
@@ -3007,7 +3011,7 @@ export default function CalendarPage() {
                           onDragLeave={handleDragLeave}
                           onDrop={(e) => handleDrop(e, day, hour)}
                           className={cn(
-                            "relative border-l border-b border-border transition-colors",
+                            "relative border-l border-b calendar-grid-cell transition-colors",
                             isDayOffCol && "bg-destructive/[0.05]",
                             !hasAny && "hover:bg-primary/5 cursor-pointer group/slot",
                             dragOverSlot === `${format(day, "yyyy-MM-dd")}-${hour}` && dragAptId && canDropOnSlot(day, hour, dragAptId) && "bg-primary/15 ring-2 ring-primary/30 ring-inset",

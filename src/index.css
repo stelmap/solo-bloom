@@ -68,6 +68,9 @@
 
     --accent-soft: 204 100% 96%;
     --accent-soft-border: 204 100% 87%;
+    --calendar-hour-line: 220 13% 80%;
+    --calendar-day-line: 220 13% 74%;
+    --calendar-half-line: 220 13% 91%;
     --calendar-public-unavailable-bg: 220 5% 90%;
     --calendar-public-unavailable-line: 220 5% 65%;
 
@@ -125,6 +128,9 @@
     --warning-foreground: 222 47% 11%;
     --accent-soft: 204 60% 16%;
     --accent-soft-border: 204 60% 30%;
+    --calendar-hour-line: 222 25% 30%;
+    --calendar-day-line: 222 25% 36%;
+    --calendar-half-line: 222 30% 20%;
     --calendar-public-unavailable-bg: 220 5% 26%;
     --calendar-public-unavailable-line: 220 5% 45%;
   }
@@ -196,7 +202,29 @@
   /* Informational background for time hidden from the public booking link:
      a very subtle cool blue-gray wash, no patterns, never looks disabled. */
   .calendar-public-unavailable-band {
-    background-color: hsl(var(--calendar-public-unavailable-bg) / 0.5);
+    background-color: hsl(var(--calendar-public-unavailable-bg) / 0.62);
+  }
+  /* Week/Day grid sight lines: full-hour and day separators are the strongest lines,
+     the half-hour subdivision is a faint dashed guide that sits under every block. */
+  .calendar-grid-cell {
+    border-left-color: hsl(var(--calendar-day-line));
+    border-bottom-color: hsl(var(--calendar-hour-line));
+  }
+  .calendar-grid-cell::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    border-top: 1px dashed hsl(var(--calendar-half-line));
+    pointer-events: none;
+  }
+  .calendar-hour-label {
+    border-right-color: hsl(var(--calendar-day-line));
+    border-bottom-color: hsl(var(--calendar-hour-line));
+  }
+  .calendar-day-head {
+    border-left-color: hsl(var(--calendar-day-line));
   }
   .calendar-public-unavailable-swatch {
     background-color: hsl(var(--calendar-public-unavailable-bg) / 0.9);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { completionRoute, meetingPaymentSummary, sessionPaymentView, sessionReceiptSplit, meetingCardCopy, MEETING_CARD_LANGS, cancellationRule, cancelReasonLabel, DEFAULT_CANCELLATION_NOTICE_HOURS } from "@/lib/meetingCard";
+import { completionRoute, meetingPaymentSummary, sessionPaymentView, sessionReceiptSplit, meetingCardCopy, MEETING_CARD_LANGS, cancellationRule, cancelReasonLabel, DEFAULT_CANCELLATION_NOTICE_HOURS, effectiveNoticeHours } from "@/lib/meetingCard";
 
 const base = { isGroup: false, prepaidSessionsMode: false, prepaidSessionsLeft: 0, price: 80, alreadyAllocated: 0, creditBalance: 0 };
 
@@ -170,5 +170,27 @@ describe("Receipt registered from a meeting goes to that meeting first (CAL-UX-0
     expect(c.completeAwaiting).toBe("Завершити — очікується оплата");
     expect(c.completePaid).toBe("Завершити оплачену сесію");
     expect(c.completeDeduct.replace("{amount}", "€80.00")).toBe("Завершити і списати €80.00");
+  });
+});
+
+describe("effectiveNoticeHours (CAL-UX-04)", () => {
+  it("falls back to 24 h while nothing is stored", () => {
+    expect(effectiveNoticeHours()).toBe(24);
+    expect(effectiveNoticeHours(null, undefined)).toBe(24);
+  });
+  it("meeting value wins over the practice setting, practice over the default", () => {
+    expect(effectiveNoticeHours(12, 48)).toBe(12);
+    expect(effectiveNoticeHours(null, 48)).toBe(48);
+    expect(effectiveNoticeHours(0, 48)).toBe(0);
+  });
+  it("ignores invalid values instead of guessing", () => {
+    expect(effectiveNoticeHours(-1, 48)).toBe(48);
+    expect(effectiveNoticeHours("abc", 9999)).toBe(24);
+  });
+  it("feeds the unchanged charge rule: 30 h ahead is free at 24 h and asks at 48 h", () => {
+    const start = Date.UTC(2026, 11, 20, 10); const now = start - 30 * 3600_000;
+    expect(cancellationRule({ kind: "client", startMs: start, nowMs: now, noticeHours: effectiveNoticeHours(null, null) }).charge).toBe("never");
+    expect(cancellationRule({ kind: "client", startMs: start, nowMs: now, noticeHours: effectiveNoticeHours(null, 48) }).charge).toBe("ask");
+    expect(cancellationRule({ kind: "therapist", startMs: start, nowMs: now, noticeHours: effectiveNoticeHours(null, 48) }).charge).toBe("never");
   });
 });

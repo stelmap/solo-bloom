@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Plus, Trash2, DollarSign, CheckCircle, Download, ArrowLeft, Wallet, CalendarClock, Search as SearchIcon, Users, ArrowUpDown, Clock } from "lucide-react";
 import { downloadCSV } from "@/lib/csvExport";
 import { Badge } from "@/components/ui/badge";
-import { useIncome, useIncomeSum, useCreateIncome, useDeleteIncome, useExpectedPayments, useMarkExpectedPaymentPaid, useClients, useCompleteFlexiblePrice, useClientCreditBalance } from "@/hooks/useData";
+import { useIncome, useIncomeSum, useCreateIncome, useDeleteIncome, useExpectedPayments, useMarkExpectedPaymentPaid, useClients, useCompleteFlexiblePrice, useClientCreditBalance, useProfile } from "@/hooks/useData";
 import { FlexiblePriceCompleteDialog } from "@/components/FlexiblePriceCompleteDialog";
 import { useSetOnboardingState } from "@/hooks/useOnboardingJourney";
 
@@ -25,9 +25,10 @@ import { IncomeConfirmationDialog } from "@/components/IncomeConfirmationDialog"
 import { AddPaymentDialog } from "@/components/payments/AddPaymentDialog";
 import { INCOME_FLOW_COPY, INCOME_PAGE_COPY, normIncomeLang } from "@/lib/incomeFlowCopy";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, Fragment } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { unpaidPaymentRows } from "@/lib/unpaidPaymentRows";
+import { unpaidPaymentRows, splitUnpaidRows } from "@/lib/unpaidPaymentRows";
+import { practiceClock } from "@/lib/calendarClock";
 import { calToolbarCopy } from "@/lib/calendarToolbarCopy";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
@@ -98,7 +99,8 @@ export default function IncomePage() {
   const pageSize = incomeResult?.pageSize ?? 50;
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
   const { data: periodTotal = 0 } = useIncomeSum(dateFrom, dateTo);
-  const { data: expectedPayments = [], isLoading: epLoading } = useExpectedPayments();
+  const { data: expectedPayments = [], isLoading: epLoading, error: epError } = useExpectedPayments();
+  const { data: profile } = useProfile();
   const { data: clients = [] } = useClients();
   const createIncome = useCreateIncome();
   const deleteIncome = useDeleteIncome();
@@ -170,6 +172,10 @@ export default function IncomePage() {
   }, [expectedPayments, q, clientFilter, sortKey]);
   const openingDebts = filteredExpected.filter(ep => ep.kind === "opening");
   const unpaidMeetings = unpaidPaymentRows(filteredExpected);
+  // Same scope as Dashboard and the Calendar counter: due = meeting time has passed; meetings
+  // closed before their start are listed below under their own label, never mixed into the count.
+  const unpaidSplit = splitUnpaidRows(unpaidMeetings, practiceClock((profile as any)?.timezone).wallClockMs);
+  const unpaidOrdered = [...unpaidSplit.due, ...unpaidSplit.early];
   const unpaidLoading = epLoading;
   const pendingTotal = filteredExpected.reduce((s: number, ep: any) => s + Number(ep.amount), 0);
 
@@ -393,11 +399,15 @@ export default function IncomePage() {
 
         <div className="flex flex-wrap gap-2" role="group" aria-label={CT.payment}>
           <Button size="sm" variant={activeTab !== "unpaid" ? "default" : "outline"} className="rounded-full whitespace-nowrap" onClick={() => setActiveTab("income")}>{CT.allPayments}</Button>
-          <Button size="sm" variant={activeTab === "unpaid" ? "default" : "outline"} className="rounded-full whitespace-nowrap" onClick={() => setActiveTab("unpaid")}>{CT.unpaid} · <span className="tabular-nums">{unpaidMeetings.length + openingDebts.length}</span></Button>
+          <Button size="sm" variant={activeTab === "unpaid" ? "default" : "outline"} className="rounded-full whitespace-nowrap" onClick={() => setActiveTab("unpaid")}>{CT.unpaid} · <span data-testid="payments-unpaid-count" className="tabular-nums">{epError ? "!" : epLoading ? "…" : unpaidSplit.due.length + openingDebts.length}</span></Button>
         </div>
 
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
           <TabsContent value="unpaid" className="space-y-2">
+            {epError && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{CT.unpaidLoadError}</p>}
+            {!epError && !unpaidLoading && unpaidSplit.due.length > 0 && (
+              <p data-testid="payments-unpaid-summary" className="text-xs text-muted-foreground">{CT.unpaidSummary.replace("{n}", String(unpaidSplit.due.length)).replace("{c}", String(unpaidSplit.dueClients))} · {cs}{unpaidSplit.dueTotal.toLocaleString()}</p>
+            )}
             {openingDebts.map(d => <div key={d.id} className="rounded-md border border-border bg-card p-3 flex flex-wrap items-center justify-between gap-3">
               <div><p className="font-semibold text-sm">{d.clients?.name}</p><p className="text-xs text-muted-foreground">{clientImportCopy(lang).opening}</p></div>
               <p className="font-semibold tabular-nums">{cs}{Number(d.amount).toLocaleString()}</p>
@@ -405,26 +415,33 @@ export default function IncomePage() {
             </div>)}
             {unpaidLoading ? (
               <ListSkeleton variant="table" count={6} />
-            ) : unpaidMeetings.length === 0 && openingDebts.length === 0 ? (
+            ) : epError ? null : unpaidMeetings.length === 0 && openingDebts.length === 0 ? (
               <p className="text-muted-foreground text-center py-8">{CT.unpaidEmpty}</p>
-            ) : unpaidMeetings.map((m) => {
+            ) : unpaidOrdered.map((m, idx) => {
               const clientId = m.debt.client_id;
               const name = m.debt.clients?.name || "—";
+              const isEarly = idx >= unpaidSplit.due.length;
               return (
-                <div key={m.debt.id} className="rounded-xl border border-border bg-card p-3 flex flex-col gap-3 sm:flex-row sm:items-center">
+                <Fragment key={m.debt.id}>
+                {isEarly && idx === unpaidSplit.due.length && (
+                  <p data-testid="payments-unpaid-early" className="pt-3 text-xs font-semibold text-muted-foreground">{CT.earlySection} · <span className="tabular-nums">{unpaidSplit.early.length}</span> · {cs}{unpaidSplit.earlyTotal.toLocaleString()}</p>
+                )}
+                <div data-testid={isEarly ? "unpaid-row-early" : "unpaid-row-due"} className="rounded-xl border border-border bg-card p-3 flex flex-col gap-3 sm:flex-row sm:items-center">
                   <div className="min-w-0 sm:w-56">
                     <p className="truncate text-sm font-semibold text-foreground">{name}</p>
+                    {isEarly && <span className="inline-flex rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">{CT.earlyBadge}</span>}
                     <p className="text-xs text-muted-foreground">{m.debt.appointments?.scheduled_at ? format(parseISO(m.debt.appointments.scheduled_at.slice(0, 19)), "dd.MM.yyyy, HH:mm") : "—"}</p>
                   </div>
                   <div className="grid flex-1 grid-cols-3 gap-2 text-xs">
                     <div><p className="text-muted-foreground">{CT.price}</p><p className="font-medium tabular-nums">{cs}{m.price.toLocaleString()}</p></div>
                     <div><p className="text-muted-foreground">{CT.paid}</p><p className="font-medium tabular-nums">{cs}{m.paid.toLocaleString()}</p></div>
-                    <div><p className="text-muted-foreground">{CT.left}</p><p className="font-semibold tabular-nums text-destructive">{cs}{m.remaining.toLocaleString()}</p></div>
+                    <div><p className="text-muted-foreground">{CT.left}</p><p className={cn("font-semibold tabular-nums", isEarly ? "text-foreground" : "text-destructive")}>{cs}{m.remaining.toLocaleString()}</p></div>
                   </div>
                   <Button size="sm" className="shrink-0 whitespace-nowrap" disabled={!clientId} onClick={() => {
                     openRecordPayment(m.debt);
                   }}>{CT.addPayment}</Button>
                 </div>
+                </Fragment>
               );
             })}
           </TabsContent>
