@@ -1,3 +1,4 @@
+import { fx as fxRaw, FX_LANGS as FX_LANGS_ALL, type FxKey as FxKeyT } from "@/i18n/finUxText";
 import { SourcePicker, type SourceValue } from "@/components/sources/SourcePicker";
 import { useSourceCopy } from "@/lib/clientSourcesCopy";
 import { AppLayout } from "@/components/AppLayout";
@@ -40,6 +41,7 @@ export default function ExpensesPage() {
   const updatePaymentStatus = useUpdateExpensePaymentStatus();
   const { toast } = useToast();
   const { t, lang } = useLanguage();
+  const fxText = (k: FxKeyT) => fxRaw(((FX_LANGS_ALL as readonly string[]).includes(lang) ? lang : "en") as any, k);
   const dateLocale = lang === "uk" ? "uk-UA" : lang === "fr" ? "fr-FR" : lang === "pl" ? "pl-PL" : "en-US";
   const { symbol: cs } = useCurrency();
   const [searchParams] = useSearchParams();
@@ -61,6 +63,8 @@ export default function ExpensesPage() {
     recurrence: "one_time" | "monthly" | "yearly";
     recurring_start_date: string;
     instance_status: "planned" | "paid" | "cancelled";
+    /** Actual payment date of a paid expense (FIN-UX-01 D2); empty = not stated. */
+    paid_date?: string;
   }>({ category: "Other", amount: 0, date: new Date().toISOString().split("T")[0], description: "", recurrence: "one_time", recurring_start_date: "", instance_status: "planned" });
 
   // Filters
@@ -156,6 +160,7 @@ export default function ExpensesPage() {
       recurrence: rec,
       recurring_start_date: exp.recurring_start_date || exp.date,
       instance_status: (exp.instance_status as any) || (exp.payment_status === "paid" ? "paid" : "planned"),
+      paid_date: exp.paid_date || "",
     });
     setOpen(true);
   };
@@ -191,7 +196,8 @@ export default function ExpensesPage() {
             amount: form.amount,
             description: form.description,
             instance_status: form.instance_status,
-            paid_date: form.instance_status === "paid" ? new Date().toISOString().split("T")[0] : null,
+            // Keep the stated payment date; only a newly paid expense with no date falls back to today.
+            paid_date: form.instance_status === "paid" ? (form.paid_date || new Date().toISOString().split("T")[0]) : null,
             source_id: acq.source_id,
             campaign_id: acq.campaign_id,
           });
@@ -206,6 +212,7 @@ export default function ExpensesPage() {
           recurrence: form.recurrence,
           recurring_start_date: isRecurring ? form.recurring_start_date : null,
           instance_status: form.instance_status,
+          ...(form.instance_status === "paid" && form.paid_date ? { paid_date: form.paid_date } : {}),
           source_id: acq.source_id,
           campaign_id: acq.campaign_id,
         });
@@ -328,6 +335,13 @@ export default function ExpensesPage() {
                     </SelectContent>
                   </Select>
                 </div>
+                {form.instance_status === "paid" && (
+                  <div className="space-y-1.5" data-testid="expense-paid-date">
+                    <Label htmlFor="expense-paid-date">{fxText("payDate")}</Label>
+                    <Input id="expense-paid-date" type="date" max={new Date().toISOString().split("T")[0]} value={form.paid_date || ""} onChange={(e) => setForm((f) => ({ ...f, paid_date: e.target.value }))} />
+                    <p className="text-xs text-muted-foreground">{fxText("payDateHint")}</p>
+                  </div>
+                )}
 
                 {form.recurrence !== "one_time" && form.recurring_start_date && (() => {
                   const isLast = form.recurrence === "monthly" && isLastDayOfItsMonth(form.recurring_start_date);

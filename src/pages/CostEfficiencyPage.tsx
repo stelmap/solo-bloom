@@ -1,3 +1,7 @@
+import { CostsSection } from "@/components/finance/FinUxPageSections";
+import { fx as fxRaw, FX_LANGS as FX_LANGS_ALL, type FxKey as FxKeyT } from "@/i18n/finUxText";
+import { ChevronDown } from "lucide-react";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useState, useMemo, useEffect } from "react";
 import { AppLayout } from "@/components/AppLayout";
 import {
@@ -27,6 +31,7 @@ const FIXED_HINTS = ["rent", "subscription", "software", "tool", "insurance", "a
 export default function CostEfficiencyPage() {
   useEffect(() => { import("@/lib/analytics").then(({ track }) => track("finances_opened")); }, []);
   const { t, lang } = useLanguage();
+  const fxText = (k: FxKeyT) => fxRaw(((FX_LANGS_ALL as readonly string[]).includes(lang) ? lang : "en") as any, k);
   const dateLocale = useMemo(() => getDateLocale(lang), [lang]);
   const { symbol: cs } = useCurrency();
   const fmt = (n: number) => `${cs}${Math.round(n).toLocaleString()}`;
@@ -216,10 +221,19 @@ export default function CostEfficiencyPage() {
       <div className="space-y-5">
         <FinanceSubnav />
 
+        <CostsSection />
+
+        <Collapsible className="rounded-2xl border border-border bg-muted/20">
+          <CollapsibleTrigger data-testid="old-view-toggle" className="group flex w-full items-center justify-between gap-3 rounded-2xl px-4 py-3 text-left hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <span><span className="block text-sm font-semibold text-foreground">{fxText("oldView")}</span><span className="block text-xs text-muted-foreground">{fxText("oldViewHint")}</span></span>
+            <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
+          </CollapsibleTrigger>
+          <CollapsibleContent className="space-y-5 px-3 pb-4 pt-2 sm:px-4">
+
         {/* Header */}
         <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight text-foreground">{t("ce.title")}</h1>
+            <h2 className="text-2xl font-bold tracking-tight text-foreground">{t("ce.title")}</h2>
             <p className="text-sm text-muted-foreground mt-1">{t("ce.subtitle")}</p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
@@ -441,6 +455,8 @@ export default function CostEfficiencyPage() {
             </table>
           </div>
         </div>
+          </CollapsibleContent>
+        </Collapsible>
       </div>
     </AppLayout>
   );

@@ -137,7 +137,7 @@ export function Forecast({ f, t, open, taxes }: { f: MonthFigures; t: T; open: (
 }
 
 /* ── 3 · Costs ───────────────────────────────────────────────────── */
-export function Costs({ f, t }: { f: MonthFigures; t: T }) {
+export function Costs({ f, t, groupMeetings }: { f: MonthFigures; t: T; groupMeetings?: number }) {
   const money = useMoney();
   const max = Math.max(1, ...f.categories.map((c) => c.paid + c.unpaid));
   return (
@@ -152,7 +152,7 @@ export function Costs({ f, t }: { f: MonthFigures; t: T }) {
           <>
             <p className="mt-1 text-2xl font-bold">{money(f.costPerMeeting)}</p>
             <p className="text-sm text-muted-foreground">{t("cFormula", money(f.paidExpenses), f.completedMeetings)}</p>
-            <p className="mt-2 text-xs text-muted-foreground">{t("cGroup", f.groupAttendances)}</p>
+            <p className="mt-2 text-xs text-muted-foreground" data-testid="c-group">{groupMeetings === undefined ? t("cGroup", f.groupAttendances) : t("cGroupPlain", groupMeetings)}</p>
           </>
         )}
       </section>

@@ -1,20 +1,22 @@
 # Roadmap
 
 ## CAL-UX-04 calendar blockers — 16 December 2026 (preview only, no live migrations)
-- [ ] Three separately reviewable migration packages (per-meeting colour, cancellation notice from practice settings, charged-cancellation payment status) with SQL, rollback, impact, acceptance tests; PAY-01 atomic receipt dependency reviewed separately.
-- [ ] Safe calendar-only improvements without database changes; pair meetings and group supervision checked with synthetic records.
+- [x] Three separately reviewable packages in docs/calendar/CAL-UX-04/ (colour, cancellation notice, cancellation-fee status) with SQL, rollback, impact, acceptance tests; PAY-01 receipt dependency reviewed in its README. Nothing applied.
+- [x] Card: supervision participation in Attendance; notice hours read through one tested resolver. Pair meetings and group supervision checked with synthetic records (10 browser checks).
+- [ ] Waits on owner: approve package 1, 2, 3 separately; PAY-01 Stage 2 separately.
 
 ## DASH-QA-01 Dashboard/Calendar mismatches — 16 December 2026 (preview only)
-- [ ] One eligible-debt dataset for Dashboard, Calendar follow-up and filtered Payments; meetings and distinct clients labelled separately; loading/error never shown as zero.
-- [ ] Dashboard unpaid list: 3 rows without the finance module ("Показано 3 з N"), all rows with it; gate by the existing entitlement.
-- [ ] "Розклад на сьогодні" shows the Calendar lifecycle status; "Зараз" stays a time hint; refresh after Calendar changes.
-- [ ] Visual: smaller Dashboard headings; Calendar grid lines, blocked-time shading and "Новий запис" contrast.
+- [x] Cause of 2 vs 6: four debts on meetings closed before their start time (confirmed by a count-only query). One shared scope: due count everywhere, "closed early" as a separate labelled group; meetings and clients labelled separately; loading "…", failure "!"/error, never 0.
+- [x] Dashboard unpaid list: 3 rows + "Показано 3 з N" without the finance module, all rows + "Переглянути всі" with it.
+- [x] Today's schedule: saved status label per row (incl. cancelled and no-show), "Зараз" stays a time hint, distinct appointments never merged, refresh after a Calendar change without reload.
+- [x] Dashboard type scale reduced; Calendar hour/day lines, half-hour guide, blocked-time shading, "Новий запис" weight. Checked in Chromium and Playwright WebKit (not Safari on a Mac).
+- [ ] Open: Payments → Unpaid stays reachable without the finance module (existing permission, not changed); white-on-orange contrast of the primary button is a brand colour decision.
 
 ## FIN-UX-01 implementation on real screens — owner decisions D1–D10 approved 16 December 2026 (preview only)
-- [ ] Practice Overview, forecast (before and after taxes), costs on real data hooks; paid expenses by actual payment date; empty month = not entered.
-- [ ] Client create/edit: three blocks, existing source dictionary with suggested options created on first use, Special conditions collapsed, Telegram field preserved.
-- [ ] Public page tracking (D6): migration plan for visitors, views, booking clicks, page vs direct origin, owner-scoped aggregates — approved in principle, present exact plan.
-- [ ] Open: D4 group unit to confirm, D8 refunds/multicurrency audit, ANA-PROD-01 dependency for internal/test exclusion, gross revenue goal source.
+- [x] Practice Overview rebuilt on real data; forecast (before and after taxes) and costs added above the earlier views, which stay under "Детальний перегляд"; paid expenses by actual payment date with the date field in the expense form; empty month = not entered.
+- [x] Client create/edit: blocks, searchable source list on the existing dictionary with suggestions created on first use, change note with Undo, Special conditions collapsed, source shown on the client page.
+- [ ] D6 public page figures: exact plan in docs/finance/FIN-UX-01-public-page-tracking-plan.md — waits on owner's go for step 1 (new table + two functions) and step 2 (booking origin).
+- [ ] Open: D4 group unit to confirm; scheduled group meetings use the stored meeting price in "expected"; refunds/multi-currency unchanged (one practice currency, negative payments reduce "received"); gross revenue goal card not built (no existing goal source confirmed); no Telegram input exists in the client forms (stored value is preserved); a real save against the database not exercised.
 
 ## GCAL-02 video meeting links — requested 16 December 2026 (owner scope correction: required)
 - [ ] Online / in-person format, manual HTTPS link (Zoom/Teams/other), automatic Google Meet through the connected calendar, pending/error/retry, default provider + per-meeting override, join/copy/edit in the appointment card, link kept on reschedule, one link per group occurrence, separate links per recurring occurrence, confirmed bookings only, link in Google event and existing client emails. No native Zoom sign-in, no video hosting.

@@ -1,3 +1,7 @@
+import { useClientSources } from "@/hooks/useClientSources";
+import { fx as fxRaw, FX_LANGS as FX_LANGS_ALL, type FxKey as FxKeyT } from "@/i18n/finUxText";
+import { Collapsible as FxCollapsible, CollapsibleContent as FxCollapsibleContent, CollapsibleTrigger as FxCollapsibleTrigger } from "@/components/ui/collapsible";
+import { ChevronDown as FxChevronDown } from "lucide-react";
 import { SourcePicker, type SourceValue } from "@/components/sources/SourcePicker";
 import { clientImportCopy } from "@/lib/clientExcelImportCopy";
 import { PrepaidSessionsCard } from "@/components/clients/PrepaidSessionsCard";
@@ -70,6 +74,7 @@ export default function ClientDetailPage() {
   const navigate = useNavigate();
   const { toast } = useToast();
   const { t, lang } = useLanguage();
+  const fxText = (k: FxKeyT, ...a: Array<string | number>) => fxRaw(((FX_LANGS_ALL as readonly string[]).includes(lang) ? lang : "en") as any, k, ...a);
   const qc = useQueryClient();
   const dateLocale = getDateLocale(lang);
   const { symbol: cs } = useCurrency();
@@ -103,6 +108,7 @@ export default function ClientDetailPage() {
   const [noteText, setNoteText] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [acq, setAcq] = useState<SourceValue>({ source_id: null, campaign_id: null });
+  const { data: clientSourcesList = [] } = useClientSources();
   const [editForm, setEditForm] = useState<{ name: string; phone: string; email: string; notes: string; telegram: string; notification_preference: string; confirmation_required: boolean; pricing_mode: string; base_price: string; billing_address: string; billing_country: string; billing_tax_id: string; billing_company_name: string; communication_language: "" | ClientLanguage; flexible_session_price: boolean }>({ name: "", phone: "", email: "", notes: "", telegram: "", notification_preference: "no_reminder", confirmation_required: false, pricing_mode: "fixed", base_price: "", billing_address: "", billing_country: "", billing_tax_id: "", billing_company_name: "", communication_language: "", flexible_session_price: false });
   const [sessionApt, setSessionApt] = useState<any>(null);
   const [sessionSheetOpen, setSessionSheetOpen] = useState(false);
@@ -648,6 +654,10 @@ export default function ClientDetailPage() {
                   <Badge variant="destructive" className="text-xs">{t("clientLang.notSelected")}</Badge>
                 )}
               </span>
+              <span className="flex items-center gap-1.5" data-testid="client-source">
+                <span className="text-xs">{fxText("source")}:</span>
+                <Badge variant="secondary" className="text-xs">{(clientSourcesList as any[]).find((x) => x.id === (client as any).source_id)?.name ?? fxText("s_unknown")}</Badge>
+              </span>
               <span className="text-xs">{t("clientDetail.clientSince", { date: format(new Date(client.created_at), "MMM yyyy", { locale: dateLocale }) })}</span>
             </div>
           </div>
@@ -1066,7 +1076,7 @@ export default function ClientDetailPage() {
           <div className="flex-1 overflow-y-auto overscroll-contain px-6 py-5 space-y-6">
             {/* 1. Client Profile */}
             <section className="space-y-4">
-              <h4 className="text-sm font-semibold text-foreground">{t("clientDetail.profile")}</h4>
+              <h4 className="text-sm font-semibold text-foreground">{fxText("contacts")}</h4>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-2 sm:col-span-2"><Label>{t("common.name")} *</Label><Input value={editForm.name} onChange={e => setEditForm(f => ({ ...f, name: e.target.value }))} /></div>
                 <div className="space-y-2"><Label>{t("common.phone")}</Label><Input value={editForm.phone} onChange={e => setEditForm(f => ({ ...f, phone: e.target.value }))} /></div>
@@ -1087,7 +1097,7 @@ export default function ClientDetailPage() {
 
             {/* 2. Client Location and Language */}
             <section className="border-t border-border pt-5 space-y-4">
-              <h4 className="text-sm font-semibold text-foreground">{t("clientDetail.locationLanguage")}</h4>
+              <h4 className="text-sm font-semibold text-foreground">{fxText("comm")}</h4>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
                 <div className="space-y-1.5">
                   <Label htmlFor="client-country">{t("client.country")}</Label>
@@ -1104,13 +1114,40 @@ export default function ClientDetailPage() {
                   onChange={(v) => setEditForm(f => ({ ...f, communication_language: v }))}
                   required
                 />
-                <SourcePicker value={acq} onChange={setAcq} withReferral excludeClientId={client.id} />
+              </div>
+              <div className="flex items-start justify-between gap-4 rounded-lg border border-border p-3">
+                <div className="min-w-0">
+                  <Label htmlFor="email-invite">{t("notification.emailInviteLabel")}</Label>
+                  <p className="text-xs text-muted-foreground mt-1">{t("notification.emailInviteDesc")}</p>
+                  {!editForm.email.trim() && (
+                    <p className="text-xs text-destructive mt-1">{t("notification.emailInviteRequiresEmail")}</p>
+                  )}
+                </div>
+                <Switch
+                  id="email-invite"
+                  checked={editForm.confirmation_required && !!editForm.email.trim()}
+                  disabled={!editForm.email.trim()}
+                  onCheckedChange={v => setEditForm(f => ({
+                    ...f,
+                    confirmation_required: v,
+                    notification_preference: v ? "email_only" : "no_reminder",
+                  }))}
+                />
               </div>
             </section>
 
-            {/* 3. Billing Details */}
+            {/* 3. Where did the client hear about you? */}
             <section className="border-t border-border pt-5 space-y-4">
-              <h4 className="text-sm font-semibold flex items-center gap-2"><FileText className="h-4 w-4" /> {t("client.billingDetails")}</h4>
+              <SourcePicker value={acq} onChange={setAcq} withReferral excludeClientId={client.id} title={fxText("heard")} />
+            </section>
+
+            {/* Special conditions: third-party payer and flexible price, collapsed with a summary */}
+            <FxCollapsible className="border-t border-border pt-4" defaultOpen={false}>
+              <FxCollapsibleTrigger data-testid="special-conditions" className="group flex w-full items-center justify-between gap-3 rounded-lg px-1 py-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <span className="text-sm font-semibold text-foreground">{fxText("special")}: <span className="font-normal text-muted-foreground" data-testid="special-summary">{[thirdPartyPayer ? fxText("payerShort") : "", editForm.flexible_session_price ? fxText("flexShort") : ""].filter(Boolean).join(", ") || fxText("none")}</span></span>
+                <FxChevronDown className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
+              </FxCollapsibleTrigger>
+              <FxCollapsibleContent className="space-y-4 pt-3">
               <div className="flex items-start justify-between gap-4 rounded-lg border border-border p-3">
                 <div className="min-w-0">
                   <Label htmlFor="third-party-payer">{t("client.thirdPartyPayer")}</Label>
@@ -1140,31 +1177,9 @@ export default function ClientDetailPage() {
                   <div className="space-y-2 sm:col-span-2"><Label>{t("client.billingAddress")} *</Label><Input value={editForm.billing_address} onChange={e => setEditForm(f => ({ ...f, billing_address: e.target.value }))} /></div>
                 </div>
               )}
-            </section>
+              </FxCollapsibleContent>
+            </FxCollapsible>
 
-            {/* 4. Notification Settings */}
-            <section className="border-t border-border pt-5 space-y-4">
-              <h4 className="text-sm font-semibold flex items-center gap-2"><Bell className="h-4 w-4" /> {t("notification.title")}</h4>
-              <div className="flex items-start justify-between gap-4 rounded-lg border border-border p-3">
-                <div className="min-w-0">
-                  <Label htmlFor="email-invite">{t("notification.emailInviteLabel")}</Label>
-                  <p className="text-xs text-muted-foreground mt-1">{t("notification.emailInviteDesc")}</p>
-                  {!editForm.email.trim() && (
-                    <p className="text-xs text-destructive mt-1">{t("notification.emailInviteRequiresEmail")}</p>
-                  )}
-                </div>
-                <Switch
-                  id="email-invite"
-                  checked={editForm.confirmation_required && !!editForm.email.trim()}
-                  disabled={!editForm.email.trim()}
-                  onCheckedChange={v => setEditForm(f => ({
-                    ...f,
-                    confirmation_required: v,
-                    notification_preference: v ? "email_only" : "no_reminder",
-                  }))}
-                />
-              </div>
-            </section>
           </div>
           <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 px-6 py-4 border-t border-border bg-background shrink-0">
             <Button variant="outline" onClick={() => setEditOpen(false)} disabled={updateClient.isPending}>

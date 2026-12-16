@@ -1,3 +1,4 @@
+import { fx as fxRaw, FX_LANGS as FX_LANGS_ALL, type FxKey as FxKeyT } from "@/i18n/finUxText";
 import { ClientRegistryCard } from "@/components/clients/ClientRegistryCard";
 import { SourcePicker, type SourceValue } from "@/components/sources/SourcePicker";
 import { useSourceCopy } from "@/lib/clientSourcesCopy";
@@ -45,6 +46,7 @@ export default function ClientsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { toast } = useToast();
   const { t, lang } = useLanguage();
+  const fxText = (k: FxKeyT, ...a: Array<string | number>) => fxRaw(((FX_LANGS_ALL as readonly string[]).includes(lang) ? lang : "en") as any, k, ...a);
   const sc = useSourceCopy();
   const { isFreeStarter, atClientLimit } = useFreeStarterMode();
   const isDemoMode = false; // Free Starter Mode allows all client edits — gating is now via paywall on creation only.
@@ -282,6 +284,7 @@ export default function ClientsPage() {
             <DialogContent className="max-h-[90vh] overflow-y-auto">
               <DialogHeader><DialogTitle>{t("clients.addClient")}</DialogTitle></DialogHeader>
               <div className="space-y-4">
+                <h4 className="text-sm font-semibold text-foreground">{fxText("contacts")}</h4>
                 <div className="space-y-2"><Label>{t("common.name")} *</Label><Input value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} /></div>
                 <div className="space-y-2"><Label>{t("common.phone")}</Label><Input value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} /></div>
                 <div className="space-y-2">
@@ -297,12 +300,13 @@ export default function ClientsPage() {
                 </div>
                 
                 <div className="space-y-2"><Label>{t("common.notes")}</Label><Input value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} /></div>
+                <h4 className="border-t border-border pt-4 text-sm font-semibold text-foreground">{fxText("comm")}</h4>
                 <ClientLanguageSelect
                   value={form.communication_language}
                   onChange={(v) => setForm(f => ({ ...f, communication_language: v }))}
                   required
                 />
-                <SourcePicker value={acq} onChange={setAcq} withReferral />
+                <SourcePicker value={acq} onChange={setAcq} withReferral title={fxText("heard")} />
                 <Button onClick={handleCreate} className="w-full" disabled={createClient.isPending}>
                   {createClient.isPending ? t("common.adding") : t("clients.addClient")}
                 </Button>

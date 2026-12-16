@@ -1,3 +1,6 @@
+import { ForecastSection } from "@/components/finance/FinUxPageSections";
+import { fx as fxRaw, FX_LANGS as FX_LANGS_ALL, type FxKey as FxKeyT } from "@/i18n/finUxText";
+import { ChevronDown } from "lucide-react";
 import { AcquisitionEfficiencyBlock } from "@/components/sources/SourceAnalytics";
 import { useState, useMemo, useEffect } from "react";
 import { AppLayout } from "@/components/AppLayout";
@@ -43,6 +46,7 @@ export default function FinancialOverviewPage() {
   const { markViewed } = useSetOnboardingState();
   useEffect(() => { markViewed("finance"); }, [markViewed]);
   const { t, lang } = useLanguage();
+  const fxText = (k: FxKeyT) => fxRaw(((FX_LANGS_ALL as readonly string[]).includes(lang) ? lang : "en") as any, k);
   const dateLocale = useMemo(() => getDateLocale(lang), [lang]);
   const capitalize = (v: string) => (v ? v.charAt(0).toLocaleUpperCase(lang) + v.slice(1) : v);
   const { symbol: cs } = useCurrency();
@@ -305,6 +309,13 @@ export default function FinancialOverviewPage() {
   const totalForecastIncome = futureMonths.reduce((s, m) => s + m.income, 0);
   const totalForecastExpenses = futureMonths.reduce((s, m) => s + m.expenses, 0);
 
+  // FIN-UX-01: tax figure for the forecast block comes from this page's existing tax calculation.
+  const finUxTaxes = (monthKey: string): number | null => {
+    if (Number(monthKey.slice(0, 4)) !== year) return null;
+    const row = monthsData.find((x) => x.month === Number(monthKey.slice(5, 7)) - 1);
+    return row && row.taxes > 0 ? Math.round(row.taxes * 100) / 100 : null;
+  };
+
   const scopedMonths = scope === "year" ? monthsData : monthsData.filter(m => m.month === selMonth);
   const scopeConfirmed = scopedMonths.reduce((s2, m) => s2 + m.confirmedIncome, 0);
   const scopeExpected = scopedMonths.reduce((s2, m) => s2 + m.expectedIncome, 0);
@@ -407,10 +418,19 @@ export default function FinancialOverviewPage() {
       <div className="space-y-5">
         <FinanceSubnav />
 
+        <ForecastSection taxesFor={finUxTaxes} onMonth={(mk) => setYear(Number(mk.slice(0, 4)))} />
+
+        <Collapsible className="rounded-2xl border border-border bg-muted/20">
+          <CollapsibleTrigger data-testid="old-view-toggle" className="group flex w-full items-center justify-between gap-3 rounded-2xl px-4 py-3 text-left hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <span><span className="block text-sm font-semibold text-foreground">{fxText("oldView")}</span><span className="block text-xs text-muted-foreground">{fxText("oldViewHint")}</span></span>
+            <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
+          </CollapsibleTrigger>
+          <CollapsibleContent className="space-y-5 px-3 pb-4 pt-2 sm:px-4">
+
         {/* Header */}
         <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight text-foreground">{t("financial.title")}</h1>
+            <h2 className="text-2xl font-bold tracking-tight text-foreground">{t("financial.title")}</h2>
             <p className="text-sm text-muted-foreground mt-1">{t("fo.subtitle")}</p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
@@ -604,6 +624,8 @@ export default function FinancialOverviewPage() {
           </div>
         </Collapsible>
         <AcquisitionEfficiencyBlock />
+          </CollapsibleContent>
+        </Collapsible>
       </div>
 
       {/* Drill-down dialog */}

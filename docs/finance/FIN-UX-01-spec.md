@@ -1,6 +1,6 @@
 # FIN-UX-01 — Practice Overview, forecast, costs, client source and public page
 
-Status: **specification + clickable mockups only (2026-12-16).** No live page, calculation, database object, payment, invoice or tracking setting was changed. Mockups use fictional data and are reachable on preview hosts only: `/mockups/fin-ux-01/{overview|forecast|costs|client-edit|client-new|public-page}` (`?lang=uk|en|ru|pl|fr|de`, `?s=` scenario, `?p=` public-page state).
+Status (updated 16 Dec 2026): **implemented on the real screens in Preview with decisions D1–D10** (see roadmap.md; public-page tracking still a plan). Original status: **specification + clickable mockups only (2026-12-16).** No live page, calculation, database object, payment, invoice or tracking setting was changed. Mockups use fictional data and are reachable on preview hosts only: `/mockups/fin-ux-01/{overview|forecast|costs|client-edit|client-new|public-page}` (`?lang=uk|en|ru|pl|fr|de`, `?s=` scenario, `?p=` public-page state).
 
 ## 1. Audit of what exists today (read-only)
 
