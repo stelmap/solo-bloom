@@ -58,6 +58,40 @@ export function meetingPaymentSummary(i: {
   return { price, paid, outstanding: outstanding <= EPS ? 0 : outstanding, state };
 }
 
+/** Free-cancellation notice used until the practice can store its own value (needs a database field). */
+export const DEFAULT_CANCELLATION_NOTICE_HOURS = 24;
+
+export type CancelKind = "client" | "therapist" | "no_show";
+export type CancelReasonCode = "cancelled_by_therapist" | "cancelled_by_client_early" | "cancelled_by_client_late" | "no_show";
+
+/**
+ * Cancellation policy: the therapist's own cancellation and a client cancellation
+ * at or before the notice threshold are never charged; a late cancellation or a
+ * no-show asks whether to charge. Times are practice wall-clock milliseconds.
+ */
+export function cancellationRule(i: { kind: CancelKind; startMs: number; nowMs: number; noticeHours?: number }): {
+  timing: "early" | "late"; charge: "never" | "ask"; status: "cancelled" | "no-show"; reason: CancelReasonCode;
+} {
+  const notice = (i.noticeHours ?? DEFAULT_CANCELLATION_NOTICE_HOURS) * 3600_000;
+  const timing = i.startMs - i.nowMs >= notice ? "early" : "late";
+  if (i.kind === "therapist") return { timing, charge: "never", status: "cancelled", reason: "cancelled_by_therapist" };
+  if (i.kind === "no_show") return { timing: "late", charge: "ask", status: "no-show", reason: "no_show" };
+  return timing === "early"
+    ? { timing, charge: "never", status: "cancelled", reason: "cancelled_by_client_early" }
+    : { timing, charge: "ask", status: "cancelled", reason: "cancelled_by_client_late" };
+}
+
+/** Localized text for a stored cancellation reason code; unknown text is shown as saved. */
+export function cancelReasonLabel(reason: string | null | undefined, c: MeetingCardCopy): string {
+  switch (reason) {
+    case "cancelled_by_therapist": return c.reasonTherapist;
+    case "cancelled_by_client_early": return c.reasonClientEarly;
+    case "cancelled_by_client_late": return c.reasonClientLate;
+    case "no_show": return c.reasonNoShow;
+    default: return reason ?? "";
+  }
+}
+
 const EN = {
   meeting: "Meeting",
   payment: "Payment",
@@ -78,6 +112,36 @@ const EN = {
   coveredByPrepayment: "Covered by the prepayment balance: {amount} will be deducted on completion.",
   alreadyPaid: "This meeting is already paid in advance.",
   remove: "Delete meeting",
+  tabSession: "Meeting & payment",
+  tabAppointment: "Appointment",
+  tabAttendance: "Attendance",
+  clientDebt: "Client's total debt",
+  methodUsed: "Payment method",
+  privateNotes: "Private notes, visible only to you",
+  source: "Source",
+  sourceBooking: "Online booking",
+  sourceRecurring: "Recurring series",
+  sourceGroup: "Group schedule",
+  sourceManual: "Added manually",
+  recurrence: "Repeats",
+  cancelPolicy: "Free cancellation",
+  cancelPolicyValue: "up to {hours} h before the meeting",
+  clientEmail: "Client email",
+  noEmail: "Not provided",
+  markAllPresent: "Mark all present",
+  cancelWho: "What happened?",
+  cancelByClient: "Client cancelled",
+  cancelByTherapist: "I am cancelling",
+  cancelNoShow: "Client did not come",
+  cancelEarly: "Cancelled in time ({hours} h or more before the meeting): no charge.",
+  cancelLate: "Late cancellation (less than {hours} h before the meeting). Charge the client?",
+  cancelTherapistNote: "Cancelled by you: the client is not charged.",
+  noShowAsk: "The client did not come. Charge the client?",
+  confirmCancel: "Cancel without charge",
+  reasonTherapist: "Cancelled by therapist",
+  reasonClientEarly: "Cancelled by client in time",
+  reasonClientLate: "Late cancellation by client",
+  reasonNoShow: "No-show",
 };
 export type MeetingCardCopy = typeof EN;
 
@@ -103,6 +167,36 @@ const C: Record<string, MeetingCardCopy> = {
     coveredByPrepayment: "Покривається передоплатою: {amount} буде списано після завершення.",
     alreadyPaid: "Цю зустріч уже оплачено наперед.",
     remove: "Видалити зустріч",
+    tabSession: "Зустріч і оплата",
+    tabAppointment: "Запис",
+    tabAttendance: "Відвідування",
+    clientDebt: "Загальний борг клієнта",
+    methodUsed: "Спосіб оплати",
+    privateNotes: "Приватні нотатки, бачите лише ви",
+    source: "Джерело",
+    sourceBooking: "Онлайн-запис",
+    sourceRecurring: "Повторювана серія",
+    sourceGroup: "Розклад групи",
+    sourceManual: "Додано вручну",
+    recurrence: "Повторення",
+    cancelPolicy: "Безкоштовне скасування",
+    cancelPolicyValue: "не пізніше ніж за {hours} год до зустрічі",
+    clientEmail: "Email клієнта",
+    noEmail: "Не вказано",
+    markAllPresent: "Позначити всіх присутніми",
+    cancelWho: "Що сталося?",
+    cancelByClient: "Клієнт скасував",
+    cancelByTherapist: "Скасовую я",
+    cancelNoShow: "Клієнт не прийшов",
+    cancelEarly: "Скасовано вчасно (за {hours} год або раніше): без оплати.",
+    cancelLate: "Пізнє скасування (менш ніж за {hours} год до зустрічі). Стягнути оплату з клієнта?",
+    cancelTherapistNote: "Скасовано вами: клієнт не платить.",
+    noShowAsk: "Клієнт не прийшов. Стягнути оплату з клієнта?",
+    confirmCancel: "Скасувати без оплати",
+    reasonTherapist: "Скасовано терапевтом",
+    reasonClientEarly: "Скасовано клієнтом вчасно",
+    reasonClientLate: "Пізнє скасування клієнтом",
+    reasonNoShow: "Клієнт не прийшов",
   },
   ru: {
     meeting: "Встреча",
@@ -124,6 +218,36 @@ const C: Record<string, MeetingCardCopy> = {
     coveredByPrepayment: "Покрывается предоплатой: {amount} будет списано при завершении.",
     alreadyPaid: "Эта встреча уже оплачена заранее.",
     remove: "Удалить встречу",
+    tabSession: "Встреча и оплата",
+    tabAppointment: "Запись",
+    tabAttendance: "Посещение",
+    clientDebt: "Общий долг клиента",
+    methodUsed: "Способ оплаты",
+    privateNotes: "Личные заметки, видите только вы",
+    source: "Источник",
+    sourceBooking: "Онлайн-запись",
+    sourceRecurring: "Повторяющаяся серия",
+    sourceGroup: "Расписание группы",
+    sourceManual: "Добавлено вручную",
+    recurrence: "Повторение",
+    cancelPolicy: "Бесплатная отмена",
+    cancelPolicyValue: "не позднее чем за {hours} ч до встречи",
+    clientEmail: "Email клиента",
+    noEmail: "Не указан",
+    markAllPresent: "Отметить всех присутствующими",
+    cancelWho: "Что произошло?",
+    cancelByClient: "Клиент отменил",
+    cancelByTherapist: "Отменяю я",
+    cancelNoShow: "Клиент не пришёл",
+    cancelEarly: "Отменено вовремя (за {hours} ч или раньше): без оплаты.",
+    cancelLate: "Поздняя отмена (менее чем за {hours} ч до встречи). Взять оплату с клиента?",
+    cancelTherapistNote: "Отменено вами: клиент не платит.",
+    noShowAsk: "Клиент не пришёл. Взять оплату с клиента?",
+    confirmCancel: "Отменить без оплаты",
+    reasonTherapist: "Отменено терапевтом",
+    reasonClientEarly: "Отменено клиентом вовремя",
+    reasonClientLate: "Поздняя отмена клиентом",
+    reasonNoShow: "Клиент не пришёл",
   },
   pl: {
     meeting: "Spotkanie",
@@ -145,6 +269,36 @@ const C: Record<string, MeetingCardCopy> = {
     coveredByPrepayment: "Pokryte z przedpłaty: {amount} zostanie pobrane po zakończeniu.",
     alreadyPaid: "To spotkanie jest już opłacone z góry.",
     remove: "Usuń spotkanie",
+    tabSession: "Spotkanie i płatność",
+    tabAppointment: "Wizyta",
+    tabAttendance: "Obecność",
+    clientDebt: "Łączne zadłużenie klienta",
+    methodUsed: "Metoda płatności",
+    privateNotes: "Prywatne notatki, widoczne tylko dla Ciebie",
+    source: "Źródło",
+    sourceBooking: "Rezerwacja online",
+    sourceRecurring: "Seria cykliczna",
+    sourceGroup: "Harmonogram grupy",
+    sourceManual: "Dodano ręcznie",
+    recurrence: "Powtarzanie",
+    cancelPolicy: "Bezpłatne odwołanie",
+    cancelPolicyValue: "najpóźniej {hours} godz. przed spotkaniem",
+    clientEmail: "E-mail klienta",
+    noEmail: "Nie podano",
+    markAllPresent: "Oznacz wszystkich jako obecnych",
+    cancelWho: "Co się stało?",
+    cancelByClient: "Klient odwołał",
+    cancelByTherapist: "Odwołuję ja",
+    cancelNoShow: "Klient nie przyszedł",
+    cancelEarly: "Odwołano w terminie ({hours} godz. lub więcej przed spotkaniem): bez opłaty.",
+    cancelLate: "Późne odwołanie (mniej niż {hours} godz. przed spotkaniem). Obciążyć klienta?",
+    cancelTherapistNote: "Odwołane przez Ciebie: klient nie płaci.",
+    noShowAsk: "Klient nie przyszedł. Obciążyć klienta?",
+    confirmCancel: "Odwołaj bez opłaty",
+    reasonTherapist: "Odwołane przez terapeutę",
+    reasonClientEarly: "Odwołane przez klienta w terminie",
+    reasonClientLate: "Późne odwołanie przez klienta",
+    reasonNoShow: "Nieobecność",
   },
   fr: {
     meeting: "Rendez-vous",
@@ -166,6 +320,36 @@ const C: Record<string, MeetingCardCopy> = {
     coveredByPrepayment: "Couvert par le prépaiement : {amount} sera déduit à la clôture.",
     alreadyPaid: "Ce rendez-vous est déjà payé d'avance.",
     remove: "Supprimer le rendez-vous",
+    tabSession: "Rendez-vous et paiement",
+    tabAppointment: "Détails",
+    tabAttendance: "Présence",
+    clientDebt: "Dette totale du client",
+    methodUsed: "Mode de paiement",
+    privateNotes: "Notes privées, visibles par vous seul",
+    source: "Origine",
+    sourceBooking: "Réservation en ligne",
+    sourceRecurring: "Série récurrente",
+    sourceGroup: "Planning du groupe",
+    sourceManual: "Ajouté manuellement",
+    recurrence: "Répétition",
+    cancelPolicy: "Annulation gratuite",
+    cancelPolicyValue: "jusqu'à {hours} h avant le rendez-vous",
+    clientEmail: "E-mail du client",
+    noEmail: "Non renseigné",
+    markAllPresent: "Marquer tous présents",
+    cancelWho: "Que s'est-il passé ?",
+    cancelByClient: "Le client a annulé",
+    cancelByTherapist: "J'annule",
+    cancelNoShow: "Le client n'est pas venu",
+    cancelEarly: "Annulé à temps ({hours} h ou plus avant le rendez-vous) : sans frais.",
+    cancelLate: "Annulation tardive (moins de {hours} h avant le rendez-vous). Facturer le client ?",
+    cancelTherapistNote: "Annulé par vous : le client n'est pas facturé.",
+    noShowAsk: "Le client n'est pas venu. Facturer le client ?",
+    confirmCancel: "Annuler sans frais",
+    reasonTherapist: "Annulé par le thérapeute",
+    reasonClientEarly: "Annulé à temps par le client",
+    reasonClientLate: "Annulation tardive du client",
+    reasonNoShow: "Absence",
   },
   de: {
     meeting: "Termin",
@@ -187,6 +371,36 @@ const C: Record<string, MeetingCardCopy> = {
     coveredByPrepayment: "Durch Vorauszahlung gedeckt: {amount} wird beim Abschluss abgezogen.",
     alreadyPaid: "Dieser Termin ist bereits im Voraus bezahlt.",
     remove: "Termin löschen",
+    tabSession: "Termin & Zahlung",
+    tabAppointment: "Details",
+    tabAttendance: "Anwesenheit",
+    clientDebt: "Gesamtschuld des Klienten",
+    methodUsed: "Zahlungsart",
+    privateNotes: "Private Notizen, nur für Sie sichtbar",
+    source: "Quelle",
+    sourceBooking: "Online-Buchung",
+    sourceRecurring: "Terminserie",
+    sourceGroup: "Gruppenplan",
+    sourceManual: "Manuell hinzugefügt",
+    recurrence: "Wiederholung",
+    cancelPolicy: "Kostenlose Absage",
+    cancelPolicyValue: "bis {hours} Std. vor dem Termin",
+    clientEmail: "E-Mail des Klienten",
+    noEmail: "Nicht angegeben",
+    markAllPresent: "Alle als anwesend markieren",
+    cancelWho: "Was ist passiert?",
+    cancelByClient: "Klient hat abgesagt",
+    cancelByTherapist: "Ich sage ab",
+    cancelNoShow: "Klient ist nicht erschienen",
+    cancelEarly: "Rechtzeitig abgesagt ({hours} Std. oder mehr vor dem Termin): keine Gebühr.",
+    cancelLate: "Späte Absage (weniger als {hours} Std. vor dem Termin). Dem Klienten berechnen?",
+    cancelTherapistNote: "Von Ihnen abgesagt: Dem Klienten wird nichts berechnet.",
+    noShowAsk: "Der Klient ist nicht erschienen. Dem Klienten berechnen?",
+    confirmCancel: "Ohne Gebühr absagen",
+    reasonTherapist: "Vom Therapeuten abgesagt",
+    reasonClientEarly: "Vom Klienten rechtzeitig abgesagt",
+    reasonClientLate: "Späte Absage des Klienten",
+    reasonNoShow: "Nicht erschienen",
   },
 };
 

@@ -250,3 +250,14 @@ Implementation delegated to the separate “Real interactive product experience�
 - [ ] Not verified: a real confirm/reject refreshing the Calendar counter in place (no real records were changed); real email delivery (function still not deployed).
 - [ ] Optional, needs approval (migration): database trigger on group_registrations so the email does not depend on the applicant's browser.
 - [ ] Not ours, found failing before this work: 4 tests in authEmailI18n and pricingCopyAlignment.
+
+## PAY-01 Register payment (plan only, not approved)
+- [ ] Plan saved in docs/payments/PAY-01-plan.md (screenshot in Files: pay-01-register-payment-current.png). Waits on owner decisions A–E and, for atomic/duplicate-proof saving, approval of a live database change. Do not implement allocation changes before approval.
+
+## CAL-UX-02 Tabbed meeting card (preview only)
+- [x] 2026-12-16: SessionDetailSheet (Calendar and client page) rebuilt into tabs: Meeting & payment (default), Appointment, Attendance (group meetings only); persistent compact header; six languages.
+- [x] Cancellation rule in one helper: client at or before the notice = no charge; late or no-show = ask; therapist = no charge; reason code saved in the existing field. 18 unit tests, 63 browser checks with synthetic data and intercepted saves.
+- [ ] Blocked, needs approval of database fields: editable cancellation-notice hours (24 h default used), calendar colour per meeting, client-facing message, online link controls and link in emails (GCAL-02).
+- [ ] Owner decisions: confirm 24 h default; whether a charged cancellation should offer Register payment (now Edit payment); visual refinement.
+- [ ] Not verified: real saves against the database (all writes intercepted), pair meetings, group supervision with real data.
+

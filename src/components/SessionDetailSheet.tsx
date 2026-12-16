@@ -6,8 +6,10 @@ import { invalidatePrepaid } from "@/components/clients/PrepaidSessionsCard";
 import { PaymentMethodPicker } from "@/components/payments/PaymentMethodPicker";
 import { pmCopy } from "@/components/payments/paymentMethodsCopy";
 import { IncomeConfirmationDialog } from "@/components/IncomeConfirmationDialog";
-import { completionRoute, meetingPaymentSummary, meetingCardCopy } from "@/lib/meetingCard";
-import { useDefaultPaymentMethodCode } from "@/hooks/usePaymentMethods";
+import { completionRoute, meetingPaymentSummary, meetingCardCopy, cancellationRule, cancelReasonLabel, DEFAULT_CANCELLATION_NOTICE_HOURS, type CancelKind } from "@/lib/meetingCard";
+import { practiceClock } from "@/lib/calendarClock";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useDefaultPaymentMethodCode, storedMethodLabel } from "@/hooks/usePaymentMethods";
 import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 
@@ -111,6 +113,28 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
     },
   });
 
+  // Where the meeting came from: an online booking request linked to it, if any.
+  const { data: fromBooking = false } = useQuery({
+    queryKey: ["appointment-source", apt?.id],
+    enabled: !!apt?.id && !apt?.group_session_id && !apt?.recurring_rule_id,
+    staleTime: 5 * 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("session_booking_requests").select("id").eq("appointment_id", apt.id).limit(1);
+      if (error) throw error;
+      return (data ?? []).length > 0;
+    },
+  });
+  const { data: recurringRule } = useQuery({
+    queryKey: ["recurring-rule", apt?.recurring_rule_id],
+    enabled: !!apt?.recurring_rule_id,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("recurring_rules").select("days_of_week, interval_weeks").eq("id", apt.recurring_rule_id).maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+  });
+
   // Current appointment's saved notes (for edit)
   const { data: currentNotes } = useQuery({
     queryKey: ["session_notes", "current", apt?.id],
@@ -151,8 +175,10 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
   const [reopenOpen, setReopenOpen] = useState(false);
   const [registerOpen, setRegisterOpen] = useState(false);
   const [paymentEditOpen, setPaymentEditOpen] = useState(false);
-  const [noShowOpen, setNoShowOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelKind, setCancelKind] = useState<CancelKind | null>(null);
+  const [tab, setTab] = useState("session");
+  useEffect(() => { setTab("session"); }, [apt?.id]);
   const [sendingReminder, setSendingReminder] = useState(false);
   const [notesDialogOpen, setNotesDialogOpen] = useState(false);
   const [notesDialogAppointmentId, setNotesDialogAppointmentId] = useState<string | null>(null);
@@ -630,7 +656,7 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
     }
   };
 
-  const handleStatusChange = async (status: "confirmed" | "cancelled" | "no-show", waiveFee = false) => {
+  const handleStatusChange = async (status: "confirmed" | "cancelled" | "no-show", waiveFee = false, reason?: string) => {
     try {
       if (notesDirty) await updateAppointment.mutateAsync({ id: apt.id, notes });
       if (status === "cancelled" || status === "no-show") {
@@ -639,13 +665,14 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
           clientId: apt.client_id,
           price: Number(apt.price),
           chargeFee: !waiveFee,
+          cancellationReason: reason,
         });
       } else {
         await updateAppointment.mutateAsync({ id: apt.id, status });
       }
       toast({ title: t("toast.statusUpdated", { status: STATUSES[status]?.label || status }) });
-      setNoShowOpen(false);
       setCancelOpen(false);
+      setCancelKind(null);
       onOpenChange(false);
     } catch (e: any) {
       toast({ title: t("common.error"), description: describeError(e.message), variant: "destructive" });
@@ -717,6 +744,32 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
     return handleQuickComplete(route);
   };
 
+  const sourceLabel = isGroupSession ? MC.sourceGroup : apt.recurring_rule_id ? MC.sourceRecurring : fromBooking ? MC.sourceBooking : MC.sourceManual;
+  const recurrenceLabel = recurringRule
+    ? [
+        Number(recurringRule.interval_weeks || 1) === 1 ? t("recurring.weekly")
+          : Number(recurringRule.interval_weeks) === 2 ? t("recurring.biweekly")
+          : t("recurring.custom", { n: String(recurringRule.interval_weeks) }),
+        ((recurringRule.days_of_week ?? []) as number[]).map((d) => t(DAY_KEYS[d - 1] as any)).filter(Boolean).join(", "),
+      ].filter(Boolean).join(" · ")
+    : "";
+  // Methods of the payments already linked to this meeting (nothing to choose when closing a meeting).
+  const usedMethods = Array.from(new Set((existingAllocations ?? [])
+    .filter((r: any) => Number(r.allocated_amount || 0) > 0 && r.income?.payment_method)
+    .map((r: any) => storedMethodLabel(r.income, t as any)))) as string[];
+  const cancelRule = cancelKind
+    ? cancellationRule({ kind: cancelKind, startMs: Date.parse(apt.scheduled_at), nowMs: practiceClock((profile as any)?.timezone).wallClockMs })
+    : null;
+  const markAllPresent = async () => {
+    try {
+      for (const att of groupAttendance as any[]) {
+        if (att.status !== "attended") await updateAttendance.mutateAsync({ id: att.id, status: "attended", groupSessionId: groupSessionId! });
+      }
+    } catch (e: any) {
+      toast({ title: t("common.error"), description: describeError(e.message), variant: "destructive" });
+    }
+  };
+
   return (
     <>
       <Sheet open={open} onOpenChange={onOpenChange}>
@@ -728,9 +781,17 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
                 {isGroupSession ? (groupName || t("groups.groupSession")) : (apt.clients?.name || t("session.title"))}
               </span>
             </SheetTitle>
+            <p data-testid="meeting-header-summary" className="text-sm text-muted-foreground">
+              {format(new Date(apt.scheduled_at), "EEE, MMM d, yyyy", { locale: dateLocale })} · {fmtTime(apt.scheduled_at)} · {apt.duration_minutes} {t("common.min")}
+              {apt.services?.name ? ` · ${apt.services.name}` : ""}
+            </p>
             <div className="flex flex-wrap items-center gap-1.5">
               <span data-testid="meeting-status" className={cn("inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold", statusInfo.color)}>
                 {statusInfo.label}
+              </span>
+              <span data-testid="payment-status" className={cn("inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold", payInfo.color,
+                payInfo.color.includes("destructive") ? "bg-destructive/10" : payInfo.color.includes("success") ? "bg-success/10" : payInfo.color.includes("warning") ? "bg-warning/10" : "bg-muted")}>
+                {payInfo.label}
               </span>
               {isGroupSession && (
                 <Badge variant="outline" className="gap-1 rounded-full bg-card px-2.5 py-0.5 text-xs font-medium"><Users className="h-3 w-3" />{t("groups.groupSession")}</Badge>
@@ -742,194 +803,22 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
           </SheetHeader>
 
           {mode === "view" && (
-            <div className="space-y-4">
-              {/* Meeting: who, what and when, with the actions that change the meeting itself */}
-              <section aria-label={MC.meeting} data-testid="meeting-section" className="rounded-xl border border-border bg-card p-4 shadow-card">
-                <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-foreground">
-                  <CalendarIcon className="h-4 w-4" />{MC.meeting}
-                </h3>
-                <div className="space-y-3 text-sm [&>div]:items-center [&>div]:gap-3">
-                {isGroupSession ? (
-                  <div className="flex justify-between">
-                    <span className="flex items-center gap-2.5 text-muted-foreground"><Users className="h-4 w-4" />{t("groups.group")}</span>
-                    {groupId ? (
-                      <button
-                        type="button"
-                        onClick={() => goTo(`/groups/${groupId}`)}
-                        className="font-medium text-primary hover:underline text-right"
-                      >
-                        {groupName || "—"}
-                      </button>
-                    ) : (
-                      <span className="font-medium text-foreground">{groupName || "—"}</span>
-                    )}
-                  </div>
-                ) : (
-                  <div className="flex justify-between">
-                    <span className="flex items-center gap-2.5 text-muted-foreground"><User className="h-4 w-4" />{t("calendar.client")}</span>
-                    {apt.client_id ? (
-                      <button
-                        type="button"
-                        onClick={() => goTo(`/clients/${apt.client_id}`)}
-                        className="font-medium text-primary hover:underline text-right"
-                      >
-                        {apt.clients?.name}
-                      </button>
-                    ) : (
-                      <span className="font-medium text-foreground">{apt.clients?.name}</span>
-                    )}
-                  </div>
+            <Tabs value={tab} onValueChange={setTab}>
+              <TabsList className={cn("grid h-auto w-full", isGroupSession ? "grid-cols-3" : "grid-cols-2")}>
+                <TabsTrigger value="session" data-testid="tab-session" className="whitespace-normal leading-tight">{MC.tabSession}</TabsTrigger>
+                <TabsTrigger value="appointment" data-testid="tab-appointment" className="whitespace-normal leading-tight">{MC.tabAppointment}</TabsTrigger>
+                {isGroupSession && (
+                  <TabsTrigger value="attendance" data-testid="tab-attendance" className="whitespace-normal leading-tight">{MC.tabAttendance}</TabsTrigger>
                 )}
-                <div className="flex justify-between">
-                  <span className="flex items-center gap-2.5 text-muted-foreground"><Tag className="h-4 w-4" />{t("calendar.service")}</span>
-                  {apt.services?.name ? (
-                    <button
-                      type="button"
-                      onClick={() => goTo(`/services`)}
-                      className="font-medium text-foreground hover:underline text-right"
-                    >
-                      {apt.services.name}
-                    </button>
-                  ) : (
-                    <span className="font-medium text-foreground">—</span>
-                  )}
-                </div>
+              </TabsList>
 
-                <div className="flex justify-between">
-                  <span className="flex items-center gap-2.5 text-muted-foreground"><CalendarIcon className="h-4 w-4" />{t("calendar.dateTime")}</span>
-                  <span className="font-medium text-foreground">
-                    {format(new Date(apt.scheduled_at), "MMM d, yyyy", { locale: dateLocale })} · {fmtTime(apt.scheduled_at)}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="flex items-center gap-2.5 text-muted-foreground"><Clock className="h-4 w-4" />{t("calendar.duration")}</span>
-                  <span className="font-medium text-foreground">{apt.duration_minutes} {t("common.min")}</span>
-                </div>
-                {showConfirmationState && (
-                  <div className="flex justify-between items-center">
-                    <span className="flex items-center gap-2.5 text-muted-foreground"><FileText className="h-4 w-4" />{t("confirmation.status")}</span>
-                    <span className={cn("inline-flex items-center rounded-full px-3 py-1 text-xs font-medium",
-                      apt.confirmation_status === "confirmed" ? "text-success bg-success/10" :
-                      apt.confirmation_status === "pending" ? "text-warning bg-warning/10" :
-                      "text-muted-foreground bg-muted"
-                    )}>
-                      {apt.confirmation_status === "confirmed" && <CheckCircle className="h-3 w-3 mr-1" />}
-                      {apt.confirmation_status === "pending" && <Clock className="h-3 w-3 mr-1" />}
-                      {confirmInfo.label}
-                    </span>
-                  </div>
-                )}
-                {apt.confirmation_timestamp && (
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">{t("confirmation.timestamp")}</span>
-                    <span className="font-medium text-foreground">{format(new Date(apt.confirmation_timestamp), "MMM d", { locale: dateLocale })} · {fmtTime(apt.confirmation_timestamp)}</span>
-                  </div>
-                )}
-                {apt.cancellation_reason && (
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">{t("calendar.cancel")}</span>
-                    <span className="font-medium text-destructive text-xs text-right max-w-[60%]">{apt.cancellation_reason}</span>
-                  </div>
-                )}
-                </div>
-                <div className="mt-4 flex flex-wrap gap-2 border-t border-border pt-3">
-                  <Button variant="outline" size="sm" onClick={openEdit}>
-                    <Pencil className="h-3.5 w-3.5 mr-1.5" /> {MC.editReschedule}
-                  </Button>
-                  {isActive && canSendReminder && clientRequiresConfirmation && (
-                    <Button variant="outline" size="sm" onClick={handleSendReminder} disabled={sendingReminder}>
-                      <Bell className="h-3.5 w-3.5 mr-1.5" />
-                      {apt.confirmation_status === "pending" ? t("confirmation.pending") : t("confirmation.requestConfirmation")}
-                    </Button>
-                  )}
-                  {isActive && canSendReminder && (
-                    <Button variant="outline" size="sm" onClick={handleSendReminder} disabled={sendingReminder}>
-                      <Send className="h-3.5 w-3.5 mr-1.5" />
-                      {sendingReminder ? "..." : t("confirmation.sendReminder")}
-                    </Button>
-                  )}
-                  {!isActive && (
-                    <Button variant="outline" size="sm" onClick={() => setReopenOpen(true)} disabled={reopenAppointment.isPending}>
-                      <Clock className="h-3.5 w-3.5 mr-1.5" /> {MC.reopen}
-                    </Button>
-                  )}
-                  {!isActive && apt.status !== "completed" && (
-                    <Button variant="outline" size="sm" onClick={completeMeeting} disabled={completing}>
-                      <CheckCircle className="h-3.5 w-3.5 mr-1.5" /> {t("calendar.complete")}
-                    </Button>
-                  )}
-                  {apt.status !== "cancelled" && (
-                    <Button variant="ghost" size="sm" onClick={() => setCancelOpen(true)}
-                      className="text-destructive hover:bg-destructive/5 hover:text-destructive">
-                      <XCircle className="h-3.5 w-3.5 mr-1.5" /> {t("cancelSession.title")}
-                    </Button>
-                  )}
-                </div>
-              </section>
-
-              {/* Group attendance tracking */}
-              {isGroupSession && groupAttendance.length > 0 && (
-                <div className="space-y-3">
-                  <div className="flex items-center gap-2">
-                    <Users className="h-4 w-4 text-primary" />
-                    <Label className="text-sm font-semibold">{t("groups.attendance")} ({groupAttendance.length})</Label>
-                  </div>
-                  <div className="space-y-2">
-                    {groupAttendance.map((att: any) => {
-                      const attStatusColor: Record<string, string> = {
-                        attended: "bg-success/10 border-success/30 text-success",
-                        absent: "bg-destructive/10 border-destructive/30 text-destructive",
-                        skipped: "bg-warning/10 border-warning/30 text-warning",
-                        n_a: "bg-muted border-border text-muted-foreground",
-                      };
-                      const isCancelled = apt.status === "cancelled";
-                      const displayStatus = isCancelled ? "n_a" : att.status;
-                      return (
-                        <div key={att.id} className="flex items-center justify-between p-2.5 rounded-lg bg-muted/30">
-                          <div className="flex items-center gap-2">
-                            <div className="h-6 w-6 rounded-full bg-primary/10 flex items-center justify-center text-primary text-[10px] font-semibold">
-                              {att.clients?.name?.[0]?.toUpperCase() || "?"}
-                            </div>
-                            <span className="text-sm font-medium">{att.clients?.name}</span>
-                          </div>
-                          <Select
-                            value={displayStatus}
-                            disabled={isCancelled}
-                            onValueChange={async (v) => {
-                              try {
-                                await updateAttendance.mutateAsync({ id: att.id, status: v, groupSessionId: groupSessionId! });
-                              } catch (e: any) {
-                                toast({ title: t("common.error"), description: describeError(e.message), variant: "destructive" });
-                              }
-                            }}
-                          >
-                            <SelectTrigger className={cn("w-28 h-7 text-xs border", attStatusColor[displayStatus] || "")}>
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="attended">{t("groups.attended")}</SelectItem>
-                              <SelectItem value="absent">{t("groups.absent")}</SelectItem>
-                              <SelectItem value="skipped">{t("groups.skipped")}</SelectItem>
-                              {isCancelled && <SelectItem value="n_a">{t("groups.n_a")}</SelectItem>}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
+              <TabsContent value="session" className="mt-4 space-y-4">
               {/* Payment: money for this meeting, kept apart from closing the meeting */}
               <section aria-label={MC.payment} data-testid="payment-section" className="rounded-xl border border-border bg-card p-4 shadow-card">
                 <div className="mb-3 flex items-center justify-between gap-2">
                   <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
                     <Coins className="h-4 w-4" />{MC.payment}
                   </h3>
-                  <span data-testid="payment-status" className={cn("rounded-full px-2.5 py-0.5 text-xs font-semibold", payInfo.color,
-                    payInfo.color.includes("destructive") ? "bg-destructive/10" : payInfo.color.includes("success") ? "bg-success/10" : payInfo.color.includes("warning") ? "bg-warning/10" : "bg-muted")}>
-                    {payInfo.label}
-                  </span>
                 </div>
 
                 {!isGroupSession && (
@@ -1011,7 +900,7 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
                       <p className="text-xs italic text-muted-foreground">{(apt as any).price_override_reason}</p>
                     </div>
                   )}
-                  {hasPrepayment && isActive && !isGroupSession && (
+                  {hasPrepayment && !isGroupSession && (
                     <div className="flex items-center justify-between rounded-md border border-primary/20 bg-primary/5 px-2 py-1.5">
                       <span className="text-xs text-muted-foreground">{t("prepayment.balance")}</span>
                       <span className="text-xs font-semibold text-primary">
@@ -1020,6 +909,24 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
                           ? ` · ${t("prepayment.sessionsShort").replace(/\{\s*count\s*\}/g, String(Math.floor(Number(clientCredit) / sessionPrice)))}`
                           : ""}
                       </span>
+                    </div>
+                  )}
+                  {!isGroupSession && prepaidMode && prepaidLeft > 0 && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-muted-foreground">{t("prepayment.balance")}</span>
+                      <span data-testid="prepaid-meetings-left" className="font-medium">{PP.left.replace("{n}", String(prepaidLeft))}</span>
+                    </div>
+                  )}
+                  {!isGroupSession && clientDebt > 0.001 && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-muted-foreground">{MC.clientDebt}</span>
+                      <span data-testid="client-debt" className="font-semibold tabular-nums text-destructive">{cs}{clientDebt.toFixed(2)}</span>
+                    </div>
+                  )}
+                  {!isGroupSession && usedMethods.length > 0 && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-muted-foreground">{MC.methodUsed}</span>
+                      <span data-testid="payment-method-used" className="font-medium text-right">{usedMethods.join(", ")}</span>
                     </div>
                   )}
                   {isActive && prepaidMode && prepaidLeft <= 0 && (
@@ -1221,9 +1128,12 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
               {!isGroupSession && (
                 <section className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="flex items-center gap-2 text-base font-semibold text-foreground">
-                      <FileText className="h-4 w-4 text-foreground" /> {t("session.notes")}
-                    </h3>
+                    <div>
+                      <h3 className="flex items-center gap-2 text-base font-semibold text-foreground">
+                        <FileText className="h-4 w-4 text-foreground" /> {t("session.notes")}
+                      </h3>
+                      <p className="text-xs text-muted-foreground">{MC.privateNotes}</p>
+                    </div>
                     {apt.client_id && (
                       <button
                         type="button"
@@ -1267,13 +1177,6 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
                 </section>
               )}
 
-              <div className="flex justify-end">
-                <Button variant="ghost" size="sm" className="text-muted-foreground hover:bg-destructive/5 hover:text-destructive"
-                  onClick={() => apt.recurring_rule_id ? setRecurDeleteOpen(true) : setDeleteOpen(true)}>
-                  <Trash2 className="h-3.5 w-3.5 mr-1.5" /> {MC.remove}
-                </Button>
-              </div>
-
               {/* One primary action: close the meeting. Payment is never recorded here. */}
               {isActive && (
                 <div className="sticky bottom-0 -mx-4 border-t border-border bg-background px-4 pb-2 pt-3 sm:-mx-6 sm:px-6">
@@ -1285,7 +1188,240 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
                   </Button>
                 </div>
               )}
-            </div>
+              </TabsContent>
+
+              <TabsContent value="appointment" className="mt-4 space-y-4">
+              {/* Meeting: who, what and when, with the actions that change the meeting itself */}
+              <section aria-label={MC.meeting} data-testid="meeting-section" className="rounded-xl border border-border bg-card p-4 shadow-card">
+                <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-foreground">
+                  <CalendarIcon className="h-4 w-4" />{MC.meeting}
+                </h3>
+                <div className="space-y-3 text-sm [&>div]:items-center [&>div]:gap-3">
+                {isGroupSession ? (
+                  <div className="flex justify-between">
+                    <span className="flex items-center gap-2.5 text-muted-foreground"><Users className="h-4 w-4" />{t("groups.group")}</span>
+                    {groupId ? (
+                      <button
+                        type="button"
+                        onClick={() => goTo(`/groups/${groupId}`)}
+                        className="font-medium text-primary hover:underline text-right"
+                      >
+                        {groupName || "—"}
+                      </button>
+                    ) : (
+                      <span className="font-medium text-foreground">{groupName || "—"}</span>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex justify-between">
+                    <span className="flex items-center gap-2.5 text-muted-foreground"><User className="h-4 w-4" />{t("calendar.client")}</span>
+                    {apt.client_id ? (
+                      <button
+                        type="button"
+                        onClick={() => goTo(`/clients/${apt.client_id}`)}
+                        className="font-medium text-primary hover:underline text-right"
+                      >
+                        {apt.clients?.name}
+                      </button>
+                    ) : (
+                      <span className="font-medium text-foreground">{apt.clients?.name}</span>
+                    )}
+                  </div>
+                )}
+                <div className="flex justify-between">
+                  <span className="flex items-center gap-2.5 text-muted-foreground"><Tag className="h-4 w-4" />{t("calendar.service")}</span>
+                  {apt.services?.name ? (
+                    <button
+                      type="button"
+                      onClick={() => goTo(`/services`)}
+                      className="font-medium text-foreground hover:underline text-right"
+                    >
+                      {apt.services.name}
+                    </button>
+                  ) : (
+                    <span className="font-medium text-foreground">—</span>
+                  )}
+                </div>
+
+                <div className="flex justify-between">
+                  <span className="flex items-center gap-2.5 text-muted-foreground"><CalendarIcon className="h-4 w-4" />{t("calendar.dateTime")}</span>
+                  <span className="font-medium text-foreground">
+                    {format(new Date(apt.scheduled_at), "MMM d, yyyy", { locale: dateLocale })} · {fmtTime(apt.scheduled_at)}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="flex items-center gap-2.5 text-muted-foreground"><Clock className="h-4 w-4" />{t("calendar.duration")}</span>
+                  <span className="font-medium text-foreground">{apt.duration_minutes} {t("common.min")}</span>
+                </div>
+                {showConfirmationState && (
+                  <div className="flex justify-between items-center">
+                    <span className="flex items-center gap-2.5 text-muted-foreground"><FileText className="h-4 w-4" />{t("confirmation.status")}</span>
+                    <span className={cn("inline-flex items-center rounded-full px-3 py-1 text-xs font-medium",
+                      apt.confirmation_status === "confirmed" ? "text-success bg-success/10" :
+                      apt.confirmation_status === "pending" ? "text-warning bg-warning/10" :
+                      "text-muted-foreground bg-muted"
+                    )}>
+                      {apt.confirmation_status === "confirmed" && <CheckCircle className="h-3 w-3 mr-1" />}
+                      {apt.confirmation_status === "pending" && <Clock className="h-3 w-3 mr-1" />}
+                      {confirmInfo.label}
+                    </span>
+                  </div>
+                )}
+                {apt.confirmation_timestamp && (
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">{t("confirmation.timestamp")}</span>
+                    <span className="font-medium text-foreground">{format(new Date(apt.confirmation_timestamp), "MMM d", { locale: dateLocale })} · {fmtTime(apt.confirmation_timestamp)}</span>
+                  </div>
+                )}
+                <div className="flex justify-between">
+                  <span className="flex items-center gap-2.5 text-muted-foreground"><Tag className="h-4 w-4" />{MC.source}</span>
+                  <span data-testid="meeting-source" className="font-medium text-foreground text-right">{sourceLabel}</span>
+                </div>
+                {recurrenceLabel && (
+                  <div className="flex justify-between">
+                    <span className="flex items-center gap-2.5 text-muted-foreground"><Repeat className="h-4 w-4" />{MC.recurrence}</span>
+                    <span data-testid="meeting-recurrence" className="font-medium text-foreground text-right">{recurrenceLabel}</span>
+                  </div>
+                )}
+                {!isGroupSession && (
+                  <div className="flex justify-between">
+                    <span className="flex items-center gap-2.5 text-muted-foreground"><Send className="h-4 w-4" />{MC.clientEmail}</span>
+                    <span data-testid="meeting-client-email" className="min-w-0 break-all font-medium text-foreground text-right">{client?.email || MC.noEmail}</span>
+                  </div>
+                )}
+                <div className="flex justify-between">
+                  <span className="flex items-center gap-2.5 text-muted-foreground"><Ban className="h-4 w-4" />{MC.cancelPolicy}</span>
+                  <span data-testid="meeting-cancel-policy" className="font-medium text-foreground text-right">{MC.cancelPolicyValue.replace("{hours}", String(DEFAULT_CANCELLATION_NOTICE_HOURS))}</span>
+                </div>
+                {apt.cancellation_reason && (
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">{t("calendar.cancel")}</span>
+                    <span data-testid="meeting-cancel-reason" className="font-medium text-destructive text-xs text-right max-w-[60%]">{cancelReasonLabel(apt.cancellation_reason, MC)}</span>
+                  </div>
+                )}
+                </div>
+                <div className="mt-4 flex flex-wrap gap-2 border-t border-border pt-3">
+                  <Button variant="outline" size="sm" onClick={openEdit}>
+                    <Pencil className="h-3.5 w-3.5 mr-1.5" /> {MC.editReschedule}
+                  </Button>
+                  {isActive && canSendReminder && clientRequiresConfirmation && (
+                    <Button variant="outline" size="sm" onClick={handleSendReminder} disabled={sendingReminder}>
+                      <Bell className="h-3.5 w-3.5 mr-1.5" />
+                      {apt.confirmation_status === "pending" ? t("confirmation.pending") : t("confirmation.requestConfirmation")}
+                    </Button>
+                  )}
+                  {isActive && canSendReminder && (
+                    <Button variant="outline" size="sm" onClick={handleSendReminder} disabled={sendingReminder}>
+                      <Send className="h-3.5 w-3.5 mr-1.5" />
+                      {sendingReminder ? "..." : t("confirmation.sendReminder")}
+                    </Button>
+                  )}
+                  {!isActive && (
+                    <Button variant="outline" size="sm" onClick={() => setReopenOpen(true)} disabled={reopenAppointment.isPending}>
+                      <Clock className="h-3.5 w-3.5 mr-1.5" /> {MC.reopen}
+                    </Button>
+                  )}
+                  {!isActive && apt.status !== "completed" && (
+                    <Button variant="outline" size="sm" onClick={completeMeeting} disabled={completing}>
+                      <CheckCircle className="h-3.5 w-3.5 mr-1.5" /> {t("calendar.complete")}
+                    </Button>
+                  )}
+                  {apt.status !== "cancelled" && (
+                    <Button variant="ghost" size="sm" data-testid="cancel-meeting" onClick={() => { setCancelKind(null); setCancelOpen(true); }}
+                      className="text-destructive hover:bg-destructive/5 hover:text-destructive">
+                      <XCircle className="h-3.5 w-3.5 mr-1.5" /> {t("cancelSession.title")}
+                    </Button>
+                  )}
+                </div>
+              </section>
+
+              <div className="flex justify-end">
+                <Button variant="ghost" size="sm" className="text-muted-foreground hover:bg-destructive/5 hover:text-destructive"
+                  onClick={() => apt.recurring_rule_id ? setRecurDeleteOpen(true) : setDeleteOpen(true)}>
+                  <Trash2 className="h-3.5 w-3.5 mr-1.5" /> {MC.remove}
+                </Button>
+              </div>
+              </TabsContent>
+
+              {isGroupSession && (
+                <TabsContent value="attendance" className="mt-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Users className="h-4 w-4 text-primary" />
+                      <Label className="text-sm font-semibold">{t("groups.attendance")} ({groupAttendance.length})</Label>
+                    </div>
+                    <Button size="sm" variant="outline" data-testid="mark-all-present"
+                      disabled={apt.status === "cancelled" || updateAttendance.isPending || groupAttendance.every((a: any) => a.status === "attended")}
+                      onClick={markAllPresent}>
+                      <Check className="h-3.5 w-3.5 mr-1.5" /> {MC.markAllPresent}
+                    </Button>
+                  </div>
+                  <div className="space-y-2">
+                    {groupAttendance.map((att: any) => {
+                      const attStatusColor: Record<string, string> = {
+                        attended: "bg-success/10 border-success/30 text-success",
+                        absent: "bg-destructive/10 border-destructive/30 text-destructive",
+                        skipped: "bg-warning/10 border-warning/30 text-warning",
+                        n_a: "bg-muted border-border text-muted-foreground",
+                      };
+                      const isCancelled = apt.status === "cancelled";
+                      const displayStatus = isCancelled ? "n_a" : att.status;
+                      const saved = existingPayments.find((ep: any) => ep.client_id === att.client_id);
+                      const preview = groupBillingData.find((p) => p.clientId === att.client_id);
+                      const finance = isCancelled ? null : saved
+                        ? {
+                            label: !saved.billing_rule_applied ? t("groups.notBillable")
+                              : (PAYMENT_STATUS_STYLES[saved.payment_state]?.label ?? "—"),
+                            tone: !saved.billing_rule_applied ? "text-muted-foreground"
+                              : (PAYMENT_STATUS_STYLES[saved.payment_state]?.color ?? "text-muted-foreground"),
+                            amount: Number(saved.amount || 0), billable: !!saved.billing_rule_applied,
+                          }
+                        : preview
+                          ? { label: preview.billable ? t("groups.billable") : t("groups.notBillable"), tone: "text-muted-foreground", amount: preview.amount, billable: preview.billable }
+                          : null;
+                      return (
+                        <div key={att.id} data-testid="attendance-row" className="flex items-center justify-between gap-2 rounded-lg bg-muted/30 p-2.5">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <div className="h-6 w-6 shrink-0 rounded-full bg-primary/10 flex items-center justify-center text-primary text-[10px] font-semibold">
+                              {att.clients?.name?.[0]?.toUpperCase() || "?"}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-medium">{att.clients?.name}</p>
+                              {finance && (
+                                <p data-testid="attendance-finance" className={cn("text-xs", finance.tone)}>
+                                  {finance.label} · <span className={cn("tabular-nums", !finance.billable && "line-through")}>{cs}{finance.amount.toFixed(2)}</span>
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                          <Select
+                            value={displayStatus}
+                            disabled={isCancelled}
+                            onValueChange={async (v) => {
+                              try {
+                                await updateAttendance.mutateAsync({ id: att.id, status: v, groupSessionId: groupSessionId! });
+                              } catch (e: any) {
+                                toast({ title: t("common.error"), description: describeError(e.message), variant: "destructive" });
+                              }
+                            }}
+                          >
+                            <SelectTrigger className={cn("w-28 h-7 shrink-0 text-xs border", attStatusColor[displayStatus] || "")}>
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="attended">{t("groups.attended")}</SelectItem>
+                              <SelectItem value="absent">{t("groups.absent")}</SelectItem>
+                              <SelectItem value="skipped">{t("groups.skipped")}</SelectItem>
+                              {isCancelled && <SelectItem value="n_a">{t("groups.n_a")}</SelectItem>}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </TabsContent>
+              )}
+            </Tabs>
           )}
 
           {mode === "edit" && (
@@ -1590,33 +1726,91 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
         clientId={apt?.client_id ?? null}
       />
 
-      <Dialog open={cancelOpen} onOpenChange={setCancelOpen}>
+      <Dialog open={cancelOpen} onOpenChange={(o) => { setCancelOpen(o); if (!o) setCancelKind(null); }}>
         <DialogContent className="w-[calc(100vw-2rem)] max-w-sm rounded-xl">
           <DialogHeader><DialogTitle>{t("cancelSession.title")}</DialogTitle></DialogHeader>
-          <p className="text-sm text-muted-foreground">{t("cancelSession.question")}</p>
-          <div role="radiogroup" aria-label={t("cancelSession.title")} className="space-y-2 pt-1">
+          {!cancelRule ? (
+            <div className="space-y-2">
+              <p className="text-sm text-muted-foreground">{MC.cancelWho}</p>
             <button
               type="button"
-              role="radio"
-              aria-checked={false}
+              data-testid="cancel-kind-client"
               disabled={cancelAppointment.isPending}
-              onClick={() => handleStatusChange("cancelled", false)}
+              onClick={() => setCancelKind("client")}
+              className="w-full flex items-start gap-3 rounded-xl border border-border bg-card p-3 text-left transition-colors hover:bg-muted disabled:opacity-60"
+            >
+              <span className="mt-0.5 h-4 w-4 shrink-0 rounded-full border-2 border-muted-foreground/40" />
+              <span className="min-w-0">
+                <span className="block text-sm font-medium text-foreground">{MC.cancelByClient}</span>
+                
+              </span>
+            </button>
+            <button
+              type="button"
+              data-testid="cancel-kind-therapist"
+              disabled={cancelAppointment.isPending}
+              onClick={() => setCancelKind("therapist")}
+              className="w-full flex items-start gap-3 rounded-xl border border-border bg-card p-3 text-left transition-colors hover:bg-muted disabled:opacity-60"
+            >
+              <span className="mt-0.5 h-4 w-4 shrink-0 rounded-full border-2 border-muted-foreground/40" />
+              <span className="min-w-0">
+                <span className="block text-sm font-medium text-foreground">{MC.cancelByTherapist}</span>
+                
+              </span>
+            </button>
+              {!isGroupSession && (
+            <button
+              type="button"
+              data-testid="cancel-kind-no-show"
+              disabled={cancelAppointment.isPending}
+              onClick={() => setCancelKind("no_show")}
+              className="w-full flex items-start gap-3 rounded-xl border border-border bg-card p-3 text-left transition-colors hover:bg-muted disabled:opacity-60"
+            >
+              <span className="mt-0.5 h-4 w-4 shrink-0 rounded-full border-2 border-muted-foreground/40" />
+              <span className="min-w-0">
+                <span className="block text-sm font-medium text-foreground">{MC.cancelNoShow}</span>
+                
+              </span>
+            </button>
+              )}
+              <p className="pt-1 text-xs text-muted-foreground">{MC.cancelPolicy}: {MC.cancelPolicyValue.replace("{hours}", String(DEFAULT_CANCELLATION_NOTICE_HOURS))}</p>
+            </div>
+          ) : cancelRule.charge === "never" ? (
+            <div className="space-y-3">
+              <p data-testid="cancel-rule-note" className="text-sm text-muted-foreground">
+                {cancelKind === "therapist" ? MC.cancelTherapistNote : MC.cancelEarly.replace("{hours}", String(DEFAULT_CANCELLATION_NOTICE_HOURS))}
+              </p>
+              <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <Button variant="outline" onClick={() => setCancelKind(null)} disabled={cancelAppointment.isPending}>{t("common.back")}</Button>
+                <Button data-testid="cancel-confirm-no-charge" variant="destructive" disabled={cancelAppointment.isPending}
+                  onClick={() => handleStatusChange(cancelRule.status, true, cancelRule.reason)}>
+                  {MC.confirmCancel}
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <p data-testid="cancel-rule-note" className="text-sm text-muted-foreground">
+                {cancelKind === "no_show" ? MC.noShowAsk : MC.cancelLate.replace("{hours}", String(DEFAULT_CANCELLATION_NOTICE_HOURS))}
+              </p>
+            <button
+              type="button"
+              data-testid="cancel-charge"
+              disabled={cancelAppointment.isPending}
+              onClick={() => handleStatusChange(cancelRule.status, false, cancelRule.reason)}
               className="w-full flex items-start gap-3 rounded-xl border border-border bg-card p-3 text-left transition-colors hover:bg-muted disabled:opacity-60"
             >
               <span className="mt-0.5 h-4 w-4 shrink-0 rounded-full border-2 border-muted-foreground/40" />
               <span className="min-w-0">
                 <span className="block text-sm font-medium text-foreground">{t("cancelSession.charge")}</span>
-                <span className="block text-xs text-muted-foreground">
-                  {t("cancelSession.chargeDesc", { amount: `${cs}${Number(apt.price).toFixed(2)}` })}
-                </span>
+                <span className="block text-xs text-muted-foreground">{t("cancelSession.chargeDesc", { amount: `${cs}${Number(apt.price).toFixed(2)}` })}</span>
               </span>
             </button>
             <button
               type="button"
-              role="radio"
-              aria-checked={false}
+              data-testid="cancel-no-charge"
               disabled={cancelAppointment.isPending}
-              onClick={() => handleStatusChange("cancelled", true)}
+              onClick={() => handleStatusChange(cancelRule.status, true, cancelRule.reason)}
               className="w-full flex items-start gap-3 rounded-xl border border-border bg-card p-3 text-left transition-colors hover:bg-muted disabled:opacity-60"
             >
               <span className="mt-0.5 h-4 w-4 shrink-0 rounded-full border-2 border-muted-foreground/40" />
@@ -1625,7 +1819,9 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
                 <span className="block text-xs text-muted-foreground">{t("cancelSession.noChargeDesc")}</span>
               </span>
             </button>
-          </div>
+              <Button variant="ghost" size="sm" onClick={() => setCancelKind(null)} disabled={cancelAppointment.isPending}>{t("common.back")}</Button>
+            </div>
+          )}
         </DialogContent>
       </Dialog>
 
