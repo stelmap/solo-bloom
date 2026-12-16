@@ -18,6 +18,11 @@
 - [ ] D6 public page figures: exact plan in docs/finance/FIN-UX-01-public-page-tracking-plan.md — waits on owner's go for step 1 (new table + two functions) and step 2 (booking origin).
 - [ ] Open: D4 group unit to confirm; scheduled group meetings use the stored meeting price in "expected"; refunds/multi-currency unchanged (one practice currency, negative payments reduce "received"); gross revenue goal card not built (no existing goal source confirmed); no Telegram input exists in the client forms (stored value is preserved); a real save against the database not exercised.
 
+## FIN-UX-02 forecast and costs refinement — 16 December 2026 (preview only)
+- [x] /finances/overview: three compact KPIs (actual so far, forecast before taxes, forecast after taxes), stacked income composition with actual/forecast marks, short reconciliation, drill-downs kept. /finances/cost-efficiency: total/paid/unpaid, payment progress, category donut with shares of the total, cost per completed meeting, paid-cost trend when earlier months have data. Practice Overview untouched.
+- [ ] Audit findings waiting on owner (no record changed): scheduled meetings already partly paid are counted at full price; scheduled group meetings are counted once at the stored meeting price; three clients hold 37 scheduled meetings in the second half of the month; a quarterly percentage tax is not part of a non-accrual month's estimate.
+- [ ] Gross revenue goal: blocked — the only stored goal is the break-even goal, which must not be reused.
+
 ## GCAL-02 video meeting links — requested 16 December 2026 (owner scope correction: required)
 - [ ] Online / in-person format, manual HTTPS link (Zoom/Teams/other), automatic Google Meet through the connected calendar, pending/error/retry, default provider + per-meeting override, join/copy/edit in the appointment card, link kept on reschedule, one link per group occurrence, separate links per recurring occurrence, confirmed bookings only, link in Google event and existing client emails. No native Zoom sign-in, no video hosting.
 - [ ] Waits on owner approval if new database columns, Google permissions or credentials are needed (see latest report).

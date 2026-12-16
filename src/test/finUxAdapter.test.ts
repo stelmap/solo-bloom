@@ -123,4 +123,35 @@ describe("FIN-UX-01 real-data adapter", () => {
     expect(fx("uk", "addExpenses")).toBe("Додайте витрати");
     for (const l of FX_LANGS) for (const k of ["fAfter", "fTaxNone", "paidNoDate", "payDate", "payDateHint", "pubNoTracking", "loadError"] as const) expect(fx(l, k).length).toBeGreaterThan(5);
   });
+  it("FIN-UX-02: the reconciliation shown on the forecast equals the forecast rule (owner example, fictional rows)", () => {
+    // received 7,015 · paid 920 · completed pending 880 · scheduled 10,760 · unpaid 0 → 17,735 before taxes
+    const appointments = [
+      ...Array.from({ length: 9 }, (_, i) => apt(`c${i}`, `2026-12-${String(1 + i).padStart(2, "0")}`, "completed", { price: 180, payment_status: "paid_now" })),
+      ...[180, 180, 180, 180, 160].map((p, i) => apt(`w${i}`, `2026-12-1${i}`, "completed", { price: p, payment_status: "waiting_for_payment" })),
+      ...Array.from({ length: 6 }, (_, i) => apt(`g${i}`, `2026-12-0${1 + i}`, "completed", { price: 120, payment_status: "paid_now", group_session_id: `gs${i}` })),
+      ...Array.from({ length: 53 }, (_, i) => apt(`s${i}`, `2026-12-${17 + (i % 14)}`, "scheduled", { price: 200 })),
+      apt("s-last", "2026-12-30", "scheduled", { price: 160 }),
+      apt("prepaid", "2026-12-30", "scheduled", { price: 500, payment_status: "paid_in_advance" }),
+      apt("past-open", "2026-12-03", "scheduled", { price: 999 }),
+      apt("cancelled", "2026-12-29", "cancelled", { price: 900 }),
+    ];
+    const debts = [180, 180, 180, 180, 160].map((a, i) => debt(`w${i}`, a));
+    const input = buildMonthInput({
+      month: M, asOf: ASOF, currency: "practice", debts, appointments,
+      income: [inc("i1", "2026-12-02", 3000), inc("i2", "2026-12-09", 4015), inc("w", "2026-12-09", 500, { source: "prepayment_withdrawal" })],
+      expenses: [exp("e1", "2026-12-04", 800, { category: "Rent", payment_status: "paid", instance_status: "paid", paid_date: "2026-12-16" }), exp("e2", "2026-12-01", 120, { category: "Insurance", payment_status: "paid", instance_status: "paid", paid_date: "2026-12-16" }), exp("t", "2026-12-01", 10, { category: "Tax", tax_setting_id: "ts" })],
+    });
+    const f = monthFigures(input);
+    expect([f.received, f.paidExpenses, f.pending.amount, f.expectedFuture.amount, f.unpaidExpenses]).toEqual([7015, 920, 880, 10760, 0]);
+    const gross = f.received + f.pending.amount + f.expectedFuture.amount;
+    expect(gross).toBe(18655);
+    expect(gross - f.totalExpenses).toBe(f.forecast);
+    expect(f.forecast).toBe(17735);
+    expect(f.taxes).toBe(10); // the tax row is never part of expenses
+    expect(f.completedMeetings).toBe(20);
+    expect(input.groupMeetings).toBe(6);
+    expect(f.costPerMeeting).toBe(46);
+    expect(f.categories.map((c) => [c.category, Math.round(((c.paid + c.unpaid) / f.totalExpenses) * 100)])).toEqual([["Rent", 87], ["Insurance", 13]]);
+    for (const l of FX_LANGS) for (const k of ["tagActual", "tagForecast", "fActualKpi", "fComp", "fGross", "fRecon", "fAllExp", "fBefore", "fAfterShort", "fTaxesEst", "cTotal", "cTrend"] as const) expect(fx(l, k).length).toBeGreaterThan(2);
+  });
 });

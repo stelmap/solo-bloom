@@ -155,6 +155,22 @@ const C = {
   feeRow: ["Плата за скасування, ще не сплачена", "Cancellation fees not paid yet", "Плата за отмену, ещё не оплачена", "Opłaty za odwołanie, jeszcze niezapłacone", "Frais d'annulation non payés", "Stornogebühren, noch offen"],
   loadError: ["Не вдалося завантажити дані. Спробуйте оновити сторінку.", "Could not load the data. Try refreshing the page.", "Не удалось загрузить данные. Попробуйте обновить страницу.", "Nie udało się wczytać danych. Odśwież stronę.", "Impossible de charger les données. Actualisez la page.", "Daten konnten nicht geladen werden. Bitte Seite neu laden."],
   cGroupPlain: ["Групова зустріч рахується як одна зустріч (групових цього місяця: {0})", "A group meeting counts as one meeting (group meetings this month: {0})", "Групповая встреча считается одной встречей (групповых в этом месяце: {0})", "Spotkanie grupowe liczy się jako jedno spotkanie (grupowych w tym miesiącu: {0})", "Un groupe compte pour un rendez-vous (groupes ce mois-ci : {0})", "Ein Gruppentermin zählt als ein Termin (Gruppentermine in diesem Monat: {0})"],
+  // FIN-UX-02 compact forecast and costs
+  tagActual: ["Факт", "Actual", "Факт", "Faktycznie", "Réel", "Ist"],
+  tagForecast: ["Прогноз", "Forecast", "Прогноз", "Prognoza", "Prévision", "Prognose"],
+  fActualKpi: ["Результат на сьогодні до податків", "Result so far, before taxes", "Результат на сегодня до налогов", "Wynik na dziś przed podatkami", "Résultat à ce jour, avant impôts", "Ergebnis bisher, vor Steuern"],
+  fActualSub: ["Отримано {0} − сплачено {1}", "Received {0} − paid {1}", "Получено {0} − оплачено {1}", "Otrzymano {0} − zapłacono {1}", "Reçu {0} − payé {1}", "Erhalten {0} − bezahlt {1}"],
+  fComp: ["З чого складається дохід місяця", "What this month's income is made of", "Из чего складывается доход месяца", "Z czego składa się przychód miesiąca", "De quoi se compose le revenu du mois", "Woraus sich die Monatseinnahmen ergeben"],
+  fGross: ["Очікуваний дохід за місяць", "Projected income for the month", "Ожидаемый доход за месяц", "Przewidywany przychód za miesiąc", "Revenu prévu pour le mois", "Erwartete Einnahmen im Monat"],
+  fRecon: ["Як виходить прогноз", "How the forecast adds up", "Как получается прогноз", "Jak powstaje prognoza", "Comment se calcule la prévision", "So entsteht die Prognose"],
+  fAllExp: ["Усі витрати місяця", "All expenses of the month", "Все расходы месяца", "Wszystkie koszty miesiąca", "Toutes les dépenses du mois", "Alle Ausgaben des Monats"],
+  fExpSplit: ["сплачено {0} · не сплачено {1}", "paid {0} · not paid {1}", "оплачено {0} · не оплачено {1}", "zapłacono {0} · niezapłacone {1}", "payé {0} · non payé {1}", "bezahlt {0} · unbezahlt {1}"],
+  fBefore: ["До податків", "Before taxes", "До налогов", "Przed podatkami", "Avant impôts", "Vor Steuern"],
+  fAfterShort: ["Після податків", "After taxes", "После налогов", "Po podatkach", "Après impôts", "Nach Steuern"],
+  fTaxesEst: ["Оцінка податків", "Estimated taxes", "Оценка налогов", "Szacowane podatki", "Impôts estimés", "Geschätzte Steuern"],
+  cTotal: ["Усього витрат", "Total costs", "Всего расходов", "Koszty razem", "Total des dépenses", "Kosten gesamt"],
+  cProgress: ["Сплачено {0} з {1}", "{0} of {1} paid", "Оплачено {0} из {1}", "Zapłacono {0} z {1}", "{0} sur {1} payés", "{0} von {1} bezahlt"],
+  cTrend: ["Сплачені витрати по місяцях", "Paid costs by month", "Оплаченные расходы по месяцам", "Opłacone koszty według miesięcy", "Dépenses payées par mois", "Bezahlte Kosten pro Monat"],
 } as const;
 
 export type FxKey = keyof typeof C;
