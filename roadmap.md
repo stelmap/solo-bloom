@@ -220,5 +220,6 @@ Implementation delegated to the separate “Real interactive product experience�
 - [x] Server: `google-calendar` (owner actions), `google-calendar-cron`, `google-calendar-webhook`, engine in `_shared/googleCalendarSync.ts`. UI: Settings > Integrations card (six languages), busy blocks in the Calendar hour grid.
 - [x] Isolated acceptance: 12 simulated-Google engine tests, 15 unit tests, live trigger/queue, booking exclusion and six-way concurrent booking on a temporary account, browser check of card, consent window, calendar and phone width. Details: docs/google-calendar/acceptance-2026-12-16.md.
 - [ ] Real Google round trip (consent, export, import, push, restore) — needs the owner to connect her Google account in preview; not possible from the agent.
-- [ ] Open items needing owner decision: Google OAuth verification for the sensitive calendar scope; busy blocks in month view; atomic busy-time replace under the booking lock (new database function, needs approval); email notification of conflicts.
+- [ ] Open items needing owner decision: Google OAuth verification for the sensitive calendar scope; atomic busy-time replace under the booking lock (new database function, needs approval); email notification of conflicts.
+- [x] 2026-12-16 UAT fix: busy time loads on every Calendar visit and right after Save (import first), month view, beside meetings; see acceptance report.
 - [ ] Owner approval before publishing. GCAL-02 (Google Meet) not started.
