@@ -121,7 +121,16 @@ export function useGoogleCalendarFlush() {
     if (!active) return;
     const schedule = () => {
       window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => { void googleCalendarAction({ action: "flush" }).catch(() => {}); }, 4000);
+      timer.current = window.setTimeout(() => {
+        // Background sync only: skip it when the sign-in has ended, so a signed-out page never calls the server.
+        void supabase.auth.getSession()
+          .then(({ data }) => {
+            const expiresAt = data.session?.expires_at;
+            if (!data.session || (expiresAt && expiresAt * 1000 <= Date.now())) return;
+            return googleCalendarAction({ action: "flush" });
+          })
+          .catch(() => {});
+      }, 4000);
     };
     const offMutations = qc.getMutationCache().subscribe((event) => {
       if (event.type === "updated" && event.mutation.state.status === "success") schedule();
