@@ -12,6 +12,8 @@ export interface EmailOutcomeText {
   reviewNoEmail: string;
   cancelEmailsSent: (sent: number) => string;
   cancelEmailsMixed: (sent: number, failed: number) => string;
+  /** Meetings cancelled before a bulk cancellation stopped on an error. */
+  cancelledBeforeError: (n: number) => string;
 }
 
 type Lang = "en" | "uk" | "ru" | "pl" | "fr" | "de";
@@ -37,6 +39,7 @@ export const EMAIL_OUTCOME_TEXT: Record<Lang, EmailOutcomeText> = {
     reviewNoEmail: "Статус відгуку збережено, але лист автору не надіслано",
     cancelEmailsSent: (n) => `Листів про скасування надіслано: ${n}.`,
     cancelEmailsMixed: (s, f) => `Листи про скасування: надіслано ${s}, не надіслано ${f}.`,
+    cancelledBeforeError: (n) => `Зустрічей скасовано до помилки: ${n}.`,
   },
   en: {
     reasons: {
@@ -59,6 +62,7 @@ export const EMAIL_OUTCOME_TEXT: Record<Lang, EmailOutcomeText> = {
     reviewNoEmail: "Review status saved, but the email to the author was not sent",
     cancelEmailsSent: (n) => `Cancellation emails sent: ${n}.`,
     cancelEmailsMixed: (s, f) => `Cancellation emails: ${s} sent, ${f} not sent.`,
+    cancelledBeforeError: (n) => `Meetings cancelled before the error: ${n}.`,
   },
   ru: {
     reasons: {
@@ -81,6 +85,7 @@ export const EMAIL_OUTCOME_TEXT: Record<Lang, EmailOutcomeText> = {
     reviewNoEmail: "Статус отзыва сохранён, но письмо автору не отправлено",
     cancelEmailsSent: (n) => `Писем об отмене отправлено: ${n}.`,
     cancelEmailsMixed: (s, f) => `Письма об отмене: отправлено ${s}, не отправлено ${f}.`,
+    cancelledBeforeError: (n) => `Встреч отменено до ошибки: ${n}.`,
   },
   pl: {
     reasons: {
@@ -103,6 +108,7 @@ export const EMAIL_OUTCOME_TEXT: Record<Lang, EmailOutcomeText> = {
     reviewNoEmail: "Status opinii zapisany, ale wiadomość do autora nie została wysłana",
     cancelEmailsSent: (n) => `Wysłane wiadomości o odwołaniu: ${n}.`,
     cancelEmailsMixed: (s, f) => `Wiadomości o odwołaniu: wysłane ${s}, niewysłane ${f}.`,
+    cancelledBeforeError: (n) => `Spotkania odwołane przed błędem: ${n}.`,
   },
   fr: {
     reasons: {
@@ -125,6 +131,7 @@ export const EMAIL_OUTCOME_TEXT: Record<Lang, EmailOutcomeText> = {
     reviewNoEmail: "Statut de l’avis enregistré, mais l’e-mail à l’auteur n’a pas été envoyé",
     cancelEmailsSent: (n) => `E-mails d’annulation envoyés : ${n}.`,
     cancelEmailsMixed: (s, f) => `E-mails d’annulation : ${s} envoyés, ${f} non envoyés.`,
+    cancelledBeforeError: (n) => `Rendez-vous annulés avant l’erreur : ${n}.`,
   },
   de: {
     reasons: {
@@ -147,6 +154,7 @@ export const EMAIL_OUTCOME_TEXT: Record<Lang, EmailOutcomeText> = {
     reviewNoEmail: "Status der Bewertung gespeichert, aber die E-Mail an den Autor wurde nicht gesendet",
     cancelEmailsSent: (n) => `Gesendete Absage-E-Mails: ${n}.`,
     cancelEmailsMixed: (s, f) => `Absage-E-Mails: ${s} gesendet, ${f} nicht gesendet.`,
+    cancelledBeforeError: (n) => `Vor dem Fehler abgesagte Termine: ${n}.`,
   },
 };
 
@@ -167,4 +175,11 @@ export function cancellationEmailSummary(lang: string, tally: EmailTally): strin
   const x = emailOutcomeText(lang);
   if (tally.failed === 0) return x.cancelEmailsSent(tally.sent);
   return [x.cancelEmailsMixed(tally.sent, tally.failed), tally.codes.length === 1 ? x.reasons[tally.codes[0]] : "", x.manualHint].filter(Boolean).join(" ");
+}
+
+/** What a bulk cancellation that stopped on an error had already done; undefined when nothing was cancelled. */
+export function partialCancellationSummary(lang: string, error: unknown): string | undefined {
+  const partial = (error as { partial?: { cancelled: number; emails: EmailTally } } | null)?.partial;
+  if (!partial || partial.cancelled <= 0) return undefined;
+  return [emailOutcomeText(lang).cancelledBeforeError(partial.cancelled), cancellationEmailSummary(lang, partial.emails)].filter(Boolean).join(" ");
 }

@@ -26,7 +26,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BOOKING_BREAK_PRESETS, BOOKING_MAX_BREAK, savedBookingBreak, validBookingBreak } from "@/lib/bookingDuration";
 import { breakChipLabel, calendarBreakText } from "@/i18n/calendarBreakText";
 import { describeError } from "@/lib/errorMessages";
-import { cancellationEmailSummary } from "@/i18n/emailOutcomeText";
+import { cancellationEmailSummary, partialCancellationSummary } from "@/i18n/emailOutcomeText";
 
 const HOUR_OPTIONS = Array.from({ length: 24 }, (_, i) => `${i.toString().padStart(2, "0")}:00`);
 const DAY_FULL_KEYS = ["day.monday", "day.tuesday", "day.wednesday", "day.thursday", "day.friday", "day.saturday", "day.sunday"] as const;
@@ -398,7 +398,8 @@ export function DaysOffSection() {
       setAffectedAppointments([]);
       setConfirmOpen(false);
     } catch (e: any) {
-      toast({ title: t("common.error"), description: describeError(e.message), variant: "destructive" });
+      // Meetings already cancelled (and their emails) are reported with the error, never retried.
+      toast({ title: t("common.error"), description: [describeError(e.message), partialCancellationSummary(lang, e)].filter(Boolean).join(" "), variant: "destructive" });
     }
   };
 

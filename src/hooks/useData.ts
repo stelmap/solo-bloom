@@ -1255,6 +1255,7 @@ export function useBulkCancelForDayOff() {
       // receive email notices are not counted at all.
       const emails: Promise<EmailOutcome>[] = [];
       let cancelled = 0;
+      try {
       for (const id of appointmentIds) {
         // Fetch appointment details for the cancellation email
         const { data: apt } = await supabase
@@ -1311,6 +1312,11 @@ export function useBulkCancelForDayOff() {
             language: userLang,
           }));
         }
+      }
+      } catch (e) {
+        // Stopped midway: meetings already cancelled stay cancelled and are not
+        // retried; report them and their emails together with the error.
+        throw Object.assign(e instanceof Error ? e : new Error((e as any)?.message ?? "error"), { partial: { cancelled, emails: tallyEmails(await Promise.all(emails)) } });
       }
       return { cancelled, emails: tallyEmails(await Promise.all(emails)) };
     },

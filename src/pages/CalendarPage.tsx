@@ -90,7 +90,7 @@ import { usePendingGroupApplications } from "@/hooks/useGroups";
 import { groupApplicationsPath, pendingApplicationRows, pendingApplicationsPath } from "@/lib/groupApplications";
 import { dashboardText } from "@/i18n/dashboardText";
 import { describeError } from "@/lib/errorMessages";
-import { cancellationEmailSummary } from "@/i18n/emailOutcomeText";
+import { cancellationEmailSummary, partialCancellationSummary } from "@/i18n/emailOutcomeText";
 import { isValidOptionalEmail } from "@/lib/validateEmail";
 
 const DAY_KEYS = ["day.mon", "day.tue", "day.wed", "day.thu", "day.fri", "day.sat", "day.sun"] as const;
@@ -1450,8 +1450,9 @@ export default function CalendarPage() {
     if (!dayOffConfirm) return;
     const dateStr = format(dayOffConfirm.date, "yyyy-MM-dd");
     const reason = t("dayOff.cancelReason");
+    let done: Awaited<ReturnType<typeof bulkCancel.mutateAsync>> | null = null;
     try {
-      const done = await bulkCancel.mutateAsync({
+      done = await bulkCancel.mutateAsync({
         appointmentIds: dayOffConfirm.affectedApts.map((a: any) => a.id),
         reason,
       });
@@ -1463,7 +1464,11 @@ export default function CalendarPage() {
       });
       setDayOffConfirm(null);
     } catch (e: any) {
-      toast({ title: t("common.error"), description: describeError(e.message), variant: "destructive" });
+      // Meetings already cancelled (and their emails) are reported with the error, never retried.
+      const already = done
+        ? [t("toast.sessionsCancelled", { count: done.cancelled.toString() }) + ".", cancellationEmailSummary(lang, done.emails)].filter(Boolean).join(" ")
+        : partialCancellationSummary(lang, e);
+      toast({ title: t("common.error"), description: [describeError(e.message), already].filter(Boolean).join(" "), variant: "destructive" });
     }
   };
 

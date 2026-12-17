@@ -37,6 +37,6 @@ No database change.
 - Not run in a browser, on a real account or with a real email. The reminder and agreement buttons were not rendered in tests (their rule and request code are tested).
 - Decline, cancellation and group decision have no "resend" button: after a failure the owner is told to contact the client another way.
 - A failed decline / cancellation / decision email is shown once as a message; it is not stored on the record (that needs a database change).
-- If day-off cancellation stops midway on a database error, meetings already cancelled stay cancelled and their emails may have gone out, as before.
+- If day-off cancellation stops midway on a database error, meetings already cancelled stay cancelled (never retried); the error message now also states how many were cancelled and the email counts.
 - Each reminder attempt still creates a new confirmation link row (older behaviour).
 - `email_send_log.error_message` still stores the provider message for admins (shared sender, not changed here).

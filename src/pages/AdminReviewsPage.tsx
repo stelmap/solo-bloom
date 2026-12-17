@@ -25,7 +25,7 @@ import { toast } from "@/hooks/use-toast";
 import { Loader2, RefreshCw, ShieldCheck, Star } from "lucide-react";
 import { describeError } from "@/lib/errorMessages";
 import { requestEmail } from "@/lib/emailOutcome";
-import { emailFailureMessage, emailOutcomeText } from "@/i18n/emailOutcomeText";
+import { emailOutcomeText } from "@/i18n/emailOutcomeText";
 
 type ModerationStatus = "pending" | "approved" | "rejected" | "hidden" | "deleted" | "spam";
 type VerificationStatus = "verified_user" | "not_verified" | "verification_failed";
@@ -169,7 +169,8 @@ export default function AdminReviewsPage() {
     // Moderation is already saved; an email failure is shown, never blocks or repeats it.
     const email = await requestEmail("notify-review-status", { reviewId: review.id, kind });
     if (email.ok === false) {
-      toast({ title: emailOutcomeText("uk").reviewNoEmail, description: emailFailureMessage("uk", email.code, "manual"), variant: "destructive" });
+      // The recipient is the review author, so the client-oriented hint is not used here.
+      toast({ title: emailOutcomeText("uk").reviewNoEmail, description: email.code === "no_recipient" ? "В автора відгуку не вказано email." : emailOutcomeText("uk").reasons[email.code], variant: "destructive" });
     }
   };
 

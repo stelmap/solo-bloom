@@ -10,7 +10,7 @@ import type { ReactNode } from "react";
 const h = vi.hoisted(() => ({
   tables: {} as Record<string, any[]>,
   writes: [] as Array<{ table: string; op: string; patch?: any }>,
-  rpc: vi.fn(), invoke: vi.fn(), refresh: vi.fn(),
+  rpc: vi.fn(), invoke: vi.fn(), refresh: vi.fn(), failUpdateFor: null as string | null,
 }));
 vi.mock("@/integrations/supabase/client", () => {
   const query = (table: string, op = "select", patch?: any) => {
@@ -18,6 +18,7 @@ vi.mock("@/integrations/supabase/client", () => {
     let one = false;
     const run = async () => {
       let rows = (h.tables[table] ?? []).filter((r) => filters.every(([c, v]) => !(c in r) || r[c] === v));
+      if (op === "update" && table === "appointments" && h.failUpdateFor && filters.some(([, v]) => v === h.failUpdateFor)) return { data: null, error: { message: "db down" } };
       if (op !== "select") { h.writes.push({ table, op, patch }); if (op === "update") rows.forEach((r) => Object.assign(r, patch)); rows = []; }
       return { data: one ? rows[0] ?? null : rows, error: null };
     };
@@ -63,6 +64,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { useBulkCancelForDayOff } from "@/hooks/useData";
 import { useToast } from "@/hooks/use-toast";
 import { reminderSavePatch } from "@/lib/meetingCard";
+import { partialCancellationSummary } from "@/i18n/emailOutcomeText";
 
 const http = (status: number, body: unknown) => ({
   data: null,
@@ -86,7 +88,7 @@ const request = { id: "req-1", first_name: "Synthetic", last_name: "Visitor", em
   duration_minutes: 50, status: "pending", matched_client_name: null, created_at: "2026-12-17T10:00:00Z", confirmation_email_status: null, confirmation_email_sent_at: null, confirmation_email_error: null };
 
 beforeEach(() => {
-  h.rpc.mockReset(); h.invoke.mockReset(); h.refresh.mockReset(); h.writes.length = 0; h.tables = {};
+  h.rpc.mockReset(); h.invoke.mockReset(); h.refresh.mockReset(); h.writes.length = 0; h.tables = {}; h.failUpdateFor = null;
   vi.spyOn(console, "warn").mockImplementation(() => {});
   h.rpc.mockImplementation(async (name: string) => {
     if (name === "list_session_booking_requests") return { data: [request], error: null };
@@ -247,6 +249,18 @@ describe("cancelling meetings for a day off", () => {
     expect(out.emails).toEqual({ requested: 3, sent: 0, failed: 3, codes: ["sign_in_required"] });
     expect(cancelWrites()).toHaveLength(6);
     expect(h.invoke).toHaveBeenCalledTimes(3);
+  });
+
+  it("stopped midway by a database error: reports what was already cancelled and emailed, without retrying", async () => {
+    seed(); h.invoke.mockResolvedValue({ data: { sent: false, reason: "recipient_suppressed" }, error: null });
+    h.failUpdateFor = "a3";
+    const err: any = await run().catch((e) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err.partial).toEqual({ cancelled: 2, emails: { requested: 2, sent: 0, failed: 2, codes: ["suppressed"] } });
+    expect(cancelWrites()).toHaveLength(2);
+    expect(h.invoke).toHaveBeenCalledTimes(2);
+    expect(partialCancellationSummary("uk", err)).toBe("Зустрічей скасовано до помилки: 2. Листи про скасування: надіслано 0, не надіслано 2. Ця адреса не приймає листи від Solo .Bizz. Повідомте клієнта іншим способом.");
+    expect(partialCancellationSummary("uk", new Error("x"))).toBeUndefined();
   });
 
   it("all accepted: no failure reported", async () => {
