@@ -20,7 +20,7 @@ import {
   RefreshCw, Inbox, ChevronDown, ChevronUp, MailCheck, MailX, Send,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { sendBookingConfirmationEmail } from "@/lib/sendBookingConfirmationEmail";
+import { confirmationEmailReason, sendBookingConfirmationEmail, type ConfirmationEmailResult } from "@/lib/sendBookingConfirmationEmail";
 import { describeError } from "@/lib/errorMessages";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { formatWallClock } from "@/lib/timeFormat";
@@ -70,7 +70,7 @@ export function BookingInboxPanel({ className }: { className?: string }) {
   async function sendConfirmationEmail(
     req: BookingRequestRow,
     serviceId?: string,
-  ): Promise<{ ok: boolean; error?: string }> {
+  ): Promise<ConfirmationEmailResult> {
     const result = await sendBookingConfirmationEmail({
       req,
       profile,
@@ -88,7 +88,7 @@ export function BookingInboxPanel({ className }: { className?: string }) {
     } else {
       toast({
         title: t("bookingInbox.emailFailed"),
-        description: t("bookingInbox.emailFailedTo", { email: req.email }),
+        description: confirmationEmailReason(t, res.ok === false ? res.error : null) ?? t("bookingInbox.emailFailedTo", { email: req.email }),
         variant: "destructive",
       });
     }
@@ -113,7 +113,7 @@ export function BookingInboxPanel({ className }: { className?: string }) {
       } else {
         toast({
           title: t("bookingInbox.confirmedEmailFailed"),
-          description: t("bookingInbox.emailFailedTo", { email: req.email }),
+          description: confirmationEmailReason(t, emailRes.ok === false ? emailRes.error : null) ?? t("bookingInbox.emailFailedTo", { email: req.email }),
           variant: "destructive",
         });
       }
@@ -325,7 +325,7 @@ export function BookingInboxPanel({ className }: { className?: string }) {
                     ) : failed ? (
                       <span
                         className="inline-flex items-center gap-1 text-xs text-destructive"
-                        title={r.confirmation_email_error ?? undefined}
+                        title={confirmationEmailReason(t, r.confirmation_email_error) ?? r.confirmation_email_error ?? undefined}
                       >
                         <MailX className="h-3.5 w-3.5" />
                         {t("bookingInbox.emailStatusFailed")}

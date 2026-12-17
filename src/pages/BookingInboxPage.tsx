@@ -14,7 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ClientPicker } from "@/components/ClientPicker";
 import { useClients, useCreateClient, useServices, useProfile } from "@/hooks/useData";
-import { sendBookingConfirmationEmail } from "@/lib/sendBookingConfirmationEmail";
+import { confirmationEmailReason, sendBookingConfirmationEmail } from "@/lib/sendBookingConfirmationEmail";
 import {
   useBookingRequests, useConfirmBookingRequest,
   useDeclineBookingRequest, useLinkBookingRequestClient,
@@ -107,7 +107,7 @@ export default function BookingInboxPage() {
       } else {
         toast({
           title: t("bookingInbox.toastConfirmed"),
-          description: t("bookingInbox.emailFailedRetry", { email: req.email }),
+          description: confirmationEmailReason(t, emailRes.ok === false ? emailRes.error : null) ?? t("bookingInbox.emailFailedRetry", { email: req.email }),
           variant: "destructive",
         });
       }

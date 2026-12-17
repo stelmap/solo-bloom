@@ -1,68 +1,87 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { canTriggerBookingConfirmation } from '../../../supabase/functions/send-booking-confirmation-email/trigger-access';
-import { formatSlot, googleCalendarUrl, isLang, ownerContext } from '../../../supabase/functions/_shared/meeting-email-context';
+import { describeFailure, handleConfirmation, type Deps } from '../../../supabase/functions/send-booking-confirmation-email/handler';
 
-// Execute the actual handler with isolated Auth/database/email adapters. No
-// production records are created and no email is delivered by these tests.
-function setup(userId?: string, status = 'confirmed') {
-  const requestRow = {
-    id: '12345678-1234-1234-1234-123456789012', user_id: 'owner',
-    email: 'client@example.test', first_name: 'Test', last_name: 'Client',
-    status, created_at: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
-    requested_slot_at: '2026-11-20T10:00:00Z',
+// The actual decision code with stand-in Auth/database/email adapters. No
+// records are created and no email is delivered by these tests.
+const ID = '12345678-1234-1234-1234-123456789012';
+function setup(opts: { userId?: string; authError?: string; status?: string; ageMs?: number; send?: Deps['send'] } = {}) {
+  const row = {
+    id: ID, user_id: 'owner', email: 'client@example.test', status: opts.status ?? 'confirmed',
+    created_at: new Date(Date.now() - (opts.ageMs ?? 60 * 60 * 1000)).toISOString(),
+    requested_slot_at: '2026-11-20T10:00:00Z', duration_minutes: 50,
   };
-  const sendEmail = vi.fn().mockResolvedValue({ sent: true });
-  const getUser = vi.fn().mockResolvedValue({ data: { user: userId ? { id: userId } : null }, error: userId ? null : new Error('invalid token') });
-  const createClient = () => ({
-    auth: { getUser },
-    from: (table: string) => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({
-      data: table === 'session_booking_requests' ? requestRow : { full_name: 'Specialist', language: 'en' }, error: null,
-    }) }) }) }),
-  });
-  let handler: ((request: Request) => Promise<Response>) | undefined;
-  const deno = { env: { get: () => 'test' }, serve: (fn: typeof handler) => { handler = fn; } };
-  const source = readFileSync('supabase/functions/send-booking-confirmation-email/index.ts', 'utf8').replace(/^import .*\n/gm, '');
-  // Strip TypeScript using the same transpiler used by the test runner.
-  return { requestRow, sendEmail, getUser, createClient, deno, source, getHandler: () => handler };
+  const logs: string[] = [];
+  const send = vi.fn(opts.send ?? (async () => ({ sent: true as const })));
+  const verifyUser = vi.fn(async () => (opts.userId ? { userId: opts.userId } : { errorCode: opts.authError ?? 'session_not_found' }));
+  const deps: Deps = {
+    now: () => Date.now(), log: (l) => logs.push(l),
+    getRequest: async (id) => ({ row: id === ID ? row : null }),
+    verifyUser, ownerLanguage: async () => 'en',
+    ownerContext: async () => ({ specialistName: 'Specialist', timezone: 'Europe/Warsaw', duration: 50 }),
+    send,
+  };
+  return { deps, row, send, verifyUser, logs };
 }
-
-async function run(userId?: string, status?: string) {
-  const fixture = setup(userId, status);
-  const { transpileModule, ScriptTarget, ModuleKind } = await import('typescript');
-  const { outputText: code } = transpileModule(fixture.source, { compilerOptions: { target: ScriptTarget.ES2022, module: ModuleKind.None } });
-  new Function('Deno', 'createClient', 'corsHeaders', 'sendAppEmail', 'canTriggerBookingConfirmation', 'formatSlot', 'googleCalendarUrl', 'isLang', 'ownerContext', code)(
-    fixture.deno, fixture.createClient, {}, fixture.sendEmail, canTriggerBookingConfirmation, formatSlot, googleCalendarUrl, isLang, ownerContext,
-  );
-  const handler = fixture.getHandler();
-  if (!handler) throw new Error('Handler was not registered');
-  const response = await handler(new Request('https://example.test/confirmation', {
-    method: 'POST', headers: { Authorization: 'Bearer test-token', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ requestId: fixture.requestRow.id, email: 'attacker@example.test' }),
-  }));
-  return { ...fixture, response };
-}
+const call = (f: ReturnType<typeof setup>, body: Record<string, unknown> = {}, auth: string | null = 'Bearer test-token') =>
+  handleConfirmation(f.deps, auth, { requestId: ID, ...body });
 
 describe('booking confirmation handler', () => {
   it('sends a delayed owner approval to the stored recipient with the same idempotency key', async () => {
-    const { response, sendEmail, requestRow, getUser } = await run('owner');
-    expect(response.status).toBe(200);
-    expect(getUser).toHaveBeenCalledWith('test-token');
-    expect(sendEmail).toHaveBeenCalledWith('booking-confirmation', 'client@example.test', expect.objectContaining({ idempotencyKey: `booking-confirm-${requestRow.id}` }));
+    const f = setup({ userId: 'owner' });
+    const res = await call(f, { email: 'attacker@example.test' });
+    expect(res).toEqual({ status: 200, body: { sent: true } });
+    expect(f.verifyUser).toHaveBeenCalledWith('test-token');
+    expect(f.send).toHaveBeenCalledWith('booking-confirmation', 'client@example.test', expect.objectContaining({ idempotencyKey: `booking-confirm-${ID}` }));
   });
-  it('blocks a different authenticated therapist without sending', async () => {
-    const { response, sendEmail } = await run('other-owner');
-    expect(response.status).toBe(409);
-    expect(sendEmail).not.toHaveBeenCalled();
+  it('lets the owner retry days later with the same key, so the provider can dedupe', async () => {
+    const f = setup({ userId: 'owner', ageMs: 5 * 24 * 3600 * 1000 });
+    await call(f); await call(f);
+    expect(f.send.mock.calls.map((c) => c[2].idempotencyKey)).toEqual([`booking-confirm-${ID}`, `booking-confirm-${ID}`]);
   });
-  it('blocks an expired request with invalid authentication', async () => {
-    const { response, sendEmail } = await run();
-    expect(response.status).toBe(409);
-    expect(sendEmail).not.toHaveBeenCalled();
+  it('refuses a different signed-in therapist without sending', async () => {
+    const f = setup({ userId: 'other-owner' });
+    expect((await call(f)).status).toBe(403);
+    expect((await call(f, { email: 'attacker@example.test' })).status).toBe(409);
+    expect(f.send).not.toHaveBeenCalled();
+  });
+  it('asks an owner whose sign-in cannot be verified to sign in again, and sends nothing', async () => {
+    // The reported case: a fresh request, confirmed minutes later, from a tab whose sign-in had ended.
+    const f = setup({ ageMs: 5 * 60 * 1000 });
+    expect(await call(f)).toEqual({ status: 401, body: { error: 'owner_auth_required' } });
+    expect(f.send).not.toHaveBeenCalled();
+    expect(f.logs.join()).toContain('reason=owner_auth_required auth=session_not_found');
+    expect(f.logs.join()).not.toMatch(/example\.test|test-token/);
+  });
+  it('keeps the public receipt: proof email inside ten minutes, pending status', async () => {
+    const f = setup({ status: 'pending', ageMs: 60 * 1000 });
+    expect((await call(f, { email: ' Client@Example.test' }, 'Bearer anon-key')).body).toEqual({ sent: true });
+    expect(f.send).toHaveBeenCalledWith('booking-request-received', 'client@example.test', expect.objectContaining({ idempotencyKey: `booking-received-${ID}` }));
+  });
+  it('refuses a public caller with the wrong email, no email, or after ten minutes', async () => {
+    const fresh = setup({ status: 'pending', ageMs: 60 * 1000 });
+    expect((await call(fresh, { email: 'other@example.test' }, null)).status).toBe(409);
+    expect((await call(fresh, {}, null)).status).toBe(401);
+    const old = setup({ status: 'pending', ageMs: 11 * 60 * 1000 });
+    expect((await call(old, { email: 'client@example.test' }, null)).status).toBe(409);
+    expect(fresh.send).not.toHaveBeenCalled(); expect(old.send).not.toHaveBeenCalled();
   });
   it('still skips cancelled requests even for the owner', async () => {
-    const { response, sendEmail } = await run('owner', 'cancelled_therapist');
-    expect(await response.json()).toEqual({ skipped: 'status' });
-    expect(sendEmail).not.toHaveBeenCalled();
+    const f = setup({ userId: 'owner', status: 'cancelled_therapist' });
+    expect((await call(f)).body).toEqual({ skipped: 'status' });
+    expect(f.send).not.toHaveBeenCalled();
+  });
+  it('reports a suppressed recipient as not sent', async () => {
+    const f = setup({ userId: 'owner', send: async () => ({ sent: false, reason: 'recipient_suppressed' }) });
+    expect(await call(f)).toEqual({ status: 200, body: { sent: false, reason: 'recipient_suppressed' } });
+  });
+  it('reduces a provider rejection to codes, without its message', async () => {
+    const f = setup({ userId: 'owner', send: async () => { throw Object.assign(new Error('rejected for client@example.test: quota'), { code: 'rate_limited', status: 429 }); } });
+    const res = await call(f);
+    expect(res).toEqual({ status: 502, body: { error: 'send_failed', code: 'rate_limited', providerStatus: 429 } });
+    expect(JSON.stringify(res) + f.logs.join()).not.toContain('example.test');
+  });
+  it('hides unexpected error text', () => {
+    expect(describeFailure(new Error('secret detail'))).toEqual({ status: 500, body: { error: 'internal_error' } });
+    expect(describeFailure({ code: 'Has Spaces <b>', status: 400 })).toEqual({ status: 502, body: { error: 'send_failed', providerStatus: 400 } });
   });
 });
