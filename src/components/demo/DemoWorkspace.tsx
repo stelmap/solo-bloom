@@ -15,7 +15,7 @@ import { PaymentRegistryTable } from '@/components/payments/PaymentRegistryTable
 import { MonthlyIncomeSummary } from '@/components/dashboard/MonthlyIncomeSummary';
 import { MeetingDurationInput } from '@/components/MeetingDurationInput';
 import { ClientCombobox } from '@/components/income/ClientCombobox';
-import { useLanguage, setPreLoginLang } from '@/i18n/LanguageContext';
+import { useLanguage, setViewLang, clearViewLang } from '@/i18n/LanguageContext';
 import { publicDemoCopy } from '@/lib/publicDemoCopy';
 import { DEMO_STORAGE_KEY, demoMeetingBalance, demoMetrics, restoreDemo, seedDemo, saveDemoClient, saveDemoMeeting, saveDemoPayment, type DemoClient, type DemoMeeting, type DemoPayment, type DemoState } from '@/lib/publicDemo';
 import { meetingEndTime, parseMeetingDuration, durationFromEnd } from '@/lib/meetingDuration';
@@ -26,7 +26,8 @@ export function DemoWorkspace({ embeddedModule }: { embeddedModule?: string }) {
   const { lang, t } = useLanguage();
   const c = publicDemoCopy[lang];
   const location = useLocation(), navigate = useNavigate();
-  useEffect(() => { const requested = publicLanguage(new URLSearchParams(location.search).get('lang')); if (requested) setPreLoginLang(requested); }, [location.search]);
+  useEffect(() => { const requested = publicLanguage(new URLSearchParams(location.search).get('lang')); if (requested) setViewLang(requested); }, [location.search]);
+  useEffect(() => () => clearViewLang(), []);
   const module = embeddedModule ?? location.pathname.split('/')[2] ?? 'dashboard';
   const [state, setState] = useState<DemoState>(() => { try { return restoreDemo(sessionStorage.getItem(DEMO_STORAGE_KEY)); } catch { return seedDemo(); } });
   const [day, setDay] = useState(new Date());

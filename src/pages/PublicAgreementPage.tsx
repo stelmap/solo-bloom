@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { toast } from "@/hooks/use-toast";
-import { useLanguage } from "@/i18n/LanguageContext";
+import { useLanguage, setViewLang, clearViewLang } from "@/i18n/LanguageContext";
 import { CheckCircle2, ShieldCheck, AlertTriangle, FileSignature, KeyRound, FileText, Download } from "lucide-react";
 import { SessionFormatsBlock, stripLegacySessionFormatsSection } from "@/components/SessionFormatsBlock";
 import { buildVarMap, interpolateText, notSpecifiedLabel } from "@/lib/agreementInterpolate";
@@ -128,7 +128,8 @@ function formatCountdown(msLeft: number) {
 
 export default function PublicAgreementPage() {
   const { token } = useParams<{ token: string }>();
-  const { t, setLang } = useLanguage();
+  const { t } = useLanguage();
+  useEffect(() => () => clearViewLang(), []);
   const draftRef = useRef<DraftState | null>(loadDraft(token));
   const initial = draftRef.current;
 
@@ -168,7 +169,8 @@ export default function PublicAgreementPage() {
         setInfo(payload as InvitationInfo);
         const lang = String(payload?.language || "").toLowerCase();
         if (["en", "uk", "ru", "pl", "fr"].includes(lang)) {
-          try { setLang(lang as any); } catch { /* ignore */ }
+          // Display only: an invitation's language is not the visitor's saved choice.
+          try { setViewLang(lang as any); } catch { /* ignore */ }
         }
       } catch (err: any) {
         if (!cancelled) setInfoError(errorLabel(err.message, t));

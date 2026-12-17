@@ -4,7 +4,7 @@ import { Helmet } from "react-helmet-async";
 import { ArrowLeft } from "lucide-react";
 import { PublicFooter } from "@/components/PublicFooter";
 import { SeoHead } from "@/components/SeoHead";
-import { useLanguage, setPreLoginLang } from "@/i18n/LanguageContext";
+import { useLanguage, setViewLang, clearViewLang } from "@/i18n/LanguageContext";
 import type { AppLanguage } from "@/i18n/translations";
 import type { LegalBlock, LegalDoc } from "@/legal/types";
 import { localizedPath, publicLanguage, PUBLIC_NAV_COPY } from '@/lib/publicLanguage';
@@ -88,7 +88,7 @@ type Props = {
 };
 
 export function LegalDocPage({ path, seoTitle, seoDescription, content }: Props) {
-  const { lang, setLang } = useLanguage();
+  const { lang } = useLanguage();
   const location = useLocation();
   // Skip languages that only reuse the English text (e.g. German until reviewed).
   const available = (Object.keys(content) as AppLanguage[]).filter((l) => l === "en" || content[l] !== content.en);
@@ -98,9 +98,11 @@ export function LegalDocPage({ path, seoTitle, seoDescription, content }: Props)
   // existing links keep working.
   useEffect(() => {
     const q = requested;
-    if (q && q !== lang) { setPreLoginLang(q); setLang(q); }
+    // Display only: opening a translated document never changes a saved language.
+    if (q) setViewLang(q); else clearViewLang();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.search]);
+  useEffect(() => () => clearViewLang(), []);
   const doc = content[docLang];
   const seoLang: AppLanguage = docLang;
   const urlFor = (l: AppLanguage) => (l === "en" ? path : `${path}?lang=${l}`);

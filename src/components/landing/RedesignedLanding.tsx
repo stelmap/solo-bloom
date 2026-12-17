@@ -3,16 +3,16 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import { SeoHead } from '@/components/SeoHead';
 import { brandPreviewUrl } from '@/lib/brandPreview';
-import { landingAlternates, landingLanguage, landingPath, legacyLandingTarget, LANDING_ORIGIN } from '@/lib/landingRoutes';
+import { landingAlternates, landingAddressLanguage, landingPath, legacyLandingTarget, rememberedLandingTarget, LANDING_DEFAULT_LANGUAGE, LANDING_ORIGIN } from '@/lib/landingRoutes';
 import { landingSeo, LANDING_LOCALES } from '@/lib/landingSeo';
-import { localizedPath, publicUrlLanguage, PUBLIC_LANGUAGES, PUBLIC_NAV_COPY } from '@/lib/publicLanguage';
+import { localizedPath, publicLanguage, PUBLIC_LANGUAGES, PUBLIC_NAV_COPY } from '@/lib/publicLanguage';
 import { ArrowRight, CalendarDays, Users, CreditCard, LayoutDashboard, Check, Menu, Maximize2, Link2, X, Youtube, Facebook, Instagram, AtSign, Globe, ListChecks, CircleUserRound, Euro, BarChart3 } from 'lucide-react';
 import { BrandName } from '@/components/BrandName';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from '@/components/ui/accordion';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
-import { setPreLoginLang } from '@/i18n/LanguageContext';
+import { setPreLoginLang, getRememberedLang, setViewLang, clearViewLang, clearLangHint } from '@/i18n/LanguageContext';
 import type { AppLanguage } from '@/i18n/translations';
 import { oc, soloFeatureKeys, type OfferKey } from '@/lib/landingOfferCopy';
 import { SUBSCRIPTION_OFFER } from '@/lib/practiceAccess';
@@ -41,7 +41,10 @@ const screens = [
 export default function RedesignedLanding({ updatesOnly = false }: { updatesOnly?: boolean }) {
   const routerLocation = useLocation();
   const navigate = useNavigate();
-  const [lang, setLang] = useState<AppLanguage>(() => updatesOnly ? publicUrlLanguage(routerLocation.search) : landingLanguage(routerLocation.pathname, routerLocation.search));
+  // The address decides the language when it names one; a bare address follows the language this
+  // browser remembers, and English only when nothing is remembered. Nothing is saved from here.
+  const addressLang = () => updatesOnly ? publicLanguage(new URLSearchParams(routerLocation.search).get('lang')) : landingAddressLanguage(routerLocation.pathname, routerLocation.search);
+  const [lang, setLang] = useState<AppLanguage>(() => addressLang() ?? getRememberedLang() ?? LANDING_DEFAULT_LANGUAGE);
   const [mobile, setMobile] = useState(false);
   const [expanded, setExpanded] = useState<{image: string; title: string} | null>(null);
   const pricingRef = useRef<HTMLElement>(null);
@@ -50,13 +53,18 @@ export default function RedesignedLanding({ updatesOnly = false }: { updatesOnly
   const c = (key: OfferKey) => oc(lang, key);
   const eventProps = { locale: lang, redesign_version: '2026-11', source_page: '/' };
   useEffect(() => {
-    const urlLang = updatesOnly ? publicUrlLanguage(routerLocation.search) : landingLanguage(routerLocation.pathname, routerLocation.search);
-    setPreLoginLang(urlLang); setLang(urlLang);
+    const fromAddress = addressLang();
+    const remembered = getRememberedLang();
+    if (fromAddress) setViewLang(fromAddress); else clearLangHint();
+    setLang(fromAddress ?? remembered ?? LANDING_DEFAULT_LANGUAGE);
     document.getElementById('landing-prerender')?.remove();
-    const legacy = !updatesOnly && legacyLandingTarget(routerLocation.pathname, routerLocation.search, routerLocation.hash);
-    if (legacy) navigate(legacy, { replace: true });
+    const target = updatesOnly ? null
+      : legacyLandingTarget(routerLocation.pathname, routerLocation.search, routerLocation.hash)
+        ?? rememberedLandingTarget(remembered, routerLocation.pathname, routerLocation.search, routerLocation.hash);
+    if (target) navigate(target, { replace: true });
     track('landing_view', { redesign_version: '2026-11' });
   }, [routerLocation.pathname, routerLocation.search, updatesOnly, navigate]);
+  useEffect(() => () => clearViewLang(), []);
   useEffect(() => {
     document.documentElement.lang = lang;
     const observer = new IntersectionObserver(entries => {

@@ -32,8 +32,15 @@ export function landingPrerenderPlugin(): Plugin {
         if (!dev) return html;
         const url = new URL(ctx.originalUrl ?? ctx.path, 'http://localhost');
         if (!/^\/(?:uk\/?|en\/?|pl\/?|de\/?|fr\/?|ru\/?)?$/.test(url.pathname)) return html;
-        const renderer = await dev.ssrLoadModule('/src/landing-prerender.tsx') as LandingRenderer;
-        return landingDocument(html, renderer.renderLanding(url.pathname + url.search));
+        // Preview only: when the dev server cannot render the snapshot, serve the plain app shell
+        // (the page then renders in the browser) instead of an error page. Builds are unaffected.
+        try {
+          const renderer = await dev.ssrLoadModule('/src/landing-prerender.tsx') as LandingRenderer;
+          return landingDocument(html, renderer.renderLanding(url.pathname + url.search));
+        } catch (error) {
+          console.warn('[solo-landing-prerender] snapshot skipped in dev:', (error as Error)?.message ?? error);
+          return html;
+        }
       },
     },
     async generateBundle(_, bundle) {

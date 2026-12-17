@@ -16,7 +16,7 @@ import { CalendarCheck, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, C
 import { z } from "zod";
 import { toast } from "@/hooks/use-toast";
 import { describeError } from "@/lib/errorMessages";
-import { getStoredLang, setStoredLang } from '@/i18n/LanguageContext';
+import { getStoredLang, setViewLang, clearViewLang } from '@/i18n/LanguageContext';
 import { PUBLIC_NAV_COPY } from '@/lib/publicLanguage';
 import { SeoHead } from "@/components/SeoHead";
 import { TherapistProfileView } from "@/components/therapist/TherapistProfileView";
@@ -281,7 +281,9 @@ export default function PublicBookingPage() {
     : langOverride ?? normLang(getStoredLang());
   const L = COPY[lang];
   const intlLocale = LOCALE_MAP[lang];
-  useEffect(() => { setStoredLang(lang); }, [lang]);
+  // Display only: a booking link never changes the language this browser or an account remembers.
+  useEffect(() => { setViewLang(lang); }, [lang]);
+  useEffect(() => () => clearViewLang(), []);
 
   function changeLang(next: Lang) {
     setLangOverride(next);

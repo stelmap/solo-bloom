@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { render, screen, act, cleanup } from "@testing-library/react";
+import { render, screen, act, cleanup, waitFor } from "@testing-library/react";
 import {
   LanguageProvider,
   useLanguage,
@@ -138,7 +138,8 @@ describe("preLoginLang priority during auth redirects", () => {
       window.dispatchEvent(new StorageEvent("storage", { key: "app_lang", newValue: "uk" }));
       await new Promise((r) => setTimeout(r, 30));
     });
-    expect(screen.getByTestId("lang").textContent).toBe("uk");
+    // The previous language stays on screen until the new texts are in memory (no English flash).
+    await waitFor(() => expect(screen.getByTestId("lang").textContent).toBe("uk"));
   });
 
   it("multi-tab: in-tab `app_lang_change` event propagates to listeners", async () => {

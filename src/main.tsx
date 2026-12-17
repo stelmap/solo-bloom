@@ -5,6 +5,8 @@ import "./index.css";
 import { initTheme } from "@/hooks/useTheme";
 import { captureReferralFromUrl } from "@/lib/referral";
 import { landingPathLanguage } from '@/lib/landingRoutes';
+import { getStoredLang } from '@/i18n/LanguageContext';
+import { loadLocale } from '@/i18n/translations';
 
 // Recover from stale-chunk errors after a deploy (cached index.html points to
 // an old asset hash). Reload once so the browser fetches the fresh index.html.
@@ -69,11 +71,21 @@ if (window.location.pathname !== '/' && !landingPathLanguage(window.location.pat
 }
 const root = document.getElementById('root');
 if (!root) throw new Error('Application root is missing');
-createRoot(root).render(
+const boot = () => createRoot(root).render(
   <HelmetProvider>
     <App />
   </HelmetProvider>
 );
+// Have the remembered language's texts in memory before the first render, so a returning
+// visitor never sees a moment of English. Never waits longer than a short limit.
+const firstLang = getStoredLang();
+if (firstLang === "en") boot();
+else {
+  let started = false;
+  const start = () => { if (!started) { started = true; boot(); } };
+  loadLocale(firstLang).then(start, start);
+  window.setTimeout(start, 2500);
+}
 
 // Defer analytics to idle time so it doesn't compete with initial render.
 const loadAnalytics = () => {

@@ -1,5 +1,5 @@
-import { createContext, useContext, ReactNode, useCallback, useEffect, useState } from "react";
-import { Language, AppLanguage, TranslationKey, getDict, loadLocale, englishDict, setActiveLang } from "./translations";
+import { createContext, useContext, ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { Language, AppLanguage, TranslationKey, getDict, loadLocale, englishDict, setActiveLang, isLocaleLoaded } from "./translations";
 import { useProfile, useUpdateProfile } from "@/hooks/useData";
 import { track } from "@/lib/analytics";
 
@@ -68,35 +68,96 @@ export function translateFor(
   return text;
 }
 
-/** Read the language stored in localStorage (used before profile loads) */
-export function getStoredLang(): AppLanguage {
+/*
+ * Three separate things, so a language that was only inferred can never reach a saved profile:
+ *  - remembered language (app_lang): the last language the person chose or their account saved;
+ *  - pending choice (pre_login_lang): a deliberate pick made while signed out, applied to the
+ *    account at the next sign-in and then released; it expires, and values written before this
+ *    format existed are ignored because a fallback could have been stored as if it were a choice;
+ *  - view language: what a language-specific address (/uk/, ?lang=pl, a booking link) shows.
+ *    Kept in memory only, never saved, never sent to the profile.
+ */
+let pageLang: AppLanguage | null = null; // the open public page's own language
+let hintLang: AppLanguage | null = null; // last language-specific address seen in this tab
+
+const PENDING_CHOICE_TTL_MS = 2 * 60 * 60 * 1000;
+
+function announce() {
   try {
-    const stored = normalizeLang(localStorage.getItem(LANG_STORAGE_KEY)) || normalizeLang(localStorage.getItem("landing_lang"));
-    if (stored) return stored;
+    window.dispatchEvent(new CustomEvent(LANG_CHANGE_EVENT, { detail: getStoredLang() }));
   } catch {}
-  return getBrowserLang();
 }
 
-export function getPreLoginLang(): AppLanguage | null {
+/** The language this browser remembers from a deliberate choice or a saved account, if any. */
+export function getRememberedLang(): AppLanguage | null {
   try {
-    return normalizeLang(localStorage.getItem(PRE_LOGIN_LANG_KEY));
+    return normalizeLang(localStorage.getItem(LANG_STORAGE_KEY)) || normalizeLang(localStorage.getItem("landing_lang"));
   } catch {}
   return null;
 }
 
-/** Persist language choice to localStorage */
-export function setStoredLang(lang: AppLanguage) {
+/** Language to show before a profile is known: open page > remembered > last localized address > browser. */
+export function getStoredLang(): AppLanguage {
+  return pageLang || getRememberedLang() || hintLang || getBrowserLang();
+}
+
+export function getPageLang(): AppLanguage | null {
+  return pageLang;
+}
+
+/** A language-specific address is being shown. Display only: nothing is saved. */
+export function setViewLang(lang: AppLanguage) {
+  if (pageLang === lang && hintLang === lang) return;
+  pageLang = lang;
+  hintLang = lang;
+  announce();
+}
+
+/** The language-specific page was left; later pages may still follow it when nothing is remembered. */
+export function clearViewLang() {
+  if (pageLang === null) return;
+  pageLang = null;
+  announce();
+}
+
+/** An address without a language was opened: forget what earlier addresses suggested. */
+export function clearLangHint() {
+  if (pageLang === null && hintLang === null) return;
+  pageLang = null;
+  hintLang = null;
+  announce();
+}
+
+export function getPreLoginLang(): AppLanguage | null {
+  try {
+    const [code, stamp] = String(localStorage.getItem(PRE_LOGIN_LANG_KEY) ?? "").split("@");
+    const lang = normalizeLang(code);
+    const age = Date.now() - Number(stamp);
+    if (lang && stamp && Number.isFinite(age) && age >= 0 && age < PENDING_CHOICE_TTL_MS) return lang;
+  } catch {}
+  return null;
+}
+
+/** Remember a language without treating it as a new choice (used when the saved account language arrives). */
+function rememberLang(lang: AppLanguage) {
   try {
     localStorage.setItem(LANG_STORAGE_KEY, lang);
     localStorage.setItem("landing_lang", lang); // keep landing page in sync
-    window.dispatchEvent(new CustomEvent(LANG_CHANGE_EVENT, { detail: lang }));
   } catch {}
+  announce();
 }
 
-/** Persist the explicit language chosen before authentication. */
+/** Persist a deliberate language choice to localStorage */
+export function setStoredLang(lang: AppLanguage) {
+  pageLang = null;
+  hintLang = null;
+  rememberLang(lang);
+}
+
+/** Persist the explicit language chosen before authentication. Call only for a deliberate pick. */
 export function setPreLoginLang(lang: AppLanguage) {
   try {
-    localStorage.setItem(PRE_LOGIN_LANG_KEY, lang);
+    localStorage.setItem(PRE_LOGIN_LANG_KEY, `${lang}@${Date.now()}`);
   } catch {}
   setStoredLang(lang);
 }
@@ -119,22 +180,18 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   const updateProfile = useUpdateProfile();
   const [storedLang, setStoredLangState] = useState<AppLanguage>(() => getStoredLang());
   const [preLoginLang, setPreLoginLangState] = useState<AppLanguage | null>(() => getPreLoginLang());
+  const [viewLang, setViewLangState] = useState<AppLanguage | null>(() => getPageLang());
   // Bumped each time a non-EN locale finishes loading so consumers re-render.
   const [localeVersion, setLocaleVersion] = useState(0);
 
   // Listen for in-app language changes (e.g. from landing page toggle)
   useEffect(() => {
-    const handler = (e: Event) => {
-      const detail = (e as CustomEvent<AppLanguage>).detail;
-      if (detail) {
-        setStoredLangState(detail);
-        setPreLoginLangState(getPreLoginLang());
-      }
-    };
     const storageHandler = () => {
       setStoredLangState(getStoredLang());
       setPreLoginLangState(getPreLoginLang());
+      setViewLangState(getPageLang());
     };
+    const handler = storageHandler;
     window.addEventListener(LANG_CHANGE_EVENT, handler);
     window.addEventListener("storage", storageHandler);
     return () => {
@@ -143,9 +200,20 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // Priority after login: explicit pre-login choice > saved profile > active/browser fallback.
+  // Priority: the open language-specific page (display only) > deliberate pre-login choice
+  // > saved profile > remembered / browser fallback.
   const profileLang = normalizeLang(profile?.language);
-  const lang: AppLanguage = preLoginLang || profileLang || storedLang;
+  const wanted: AppLanguage = viewLang || preLoginLang || profileLang || storedLang;
+  // Keep showing the previous language until the new dictionary is in memory, so a switch
+  // (for example to the account language on another device) never flashes English text.
+  const [shown, setShown] = useState<AppLanguage>(wanted);
+  const lang: AppLanguage = isLocaleLoaded(wanted) ? wanted : isLocaleLoaded(shown) ? shown : wanted;
+  useEffect(() => {
+    if (isLocaleLoaded(wanted)) { setShown(wanted); return; }
+    let cancelled = false;
+    loadLocale(wanted).then(() => { if (!cancelled) setShown(wanted); }).catch(() => { if (!cancelled) setShown(wanted); });
+    return () => { cancelled = true; };
+  }, [wanted]);
 
   // Lazily fetch non-English locales on first use, then trigger a re-render.
   useEffect(() => {
@@ -162,20 +230,24 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   // Keep localStorage in sync with saved preferences unless a pre-login choice is being applied.
   useEffect(() => {
     if (profileLang && !preLoginLang) {
-      setStoredLang(profileLang);
+      rememberLang(profileLang);
     }
   }, [profileLang, preLoginLang]);
 
+  const appliedChoice = useRef<AppLanguage | null>(null);
   // Apply the explicit pre-login language to the authenticated profile, then release the override.
   useEffect(() => {
     if (!profile || !preLoginLang) return;
     if (profileLang === preLoginLang) {
+      appliedChoice.current = null;
       clearPreLoginLang();
       setPreLoginLangState(null);
       return;
     }
-    if (!updateProfile.isPending) {
-      updateProfile.mutate({ language: preLoginLang });
+    // One request per chosen language: re-renders while the save is on its way must not repeat it.
+    if (!updateProfile.isPending && appliedChoice.current !== preLoginLang) {
+      appliedChoice.current = preLoginLang;
+      updateProfile.mutate({ language: preLoginLang }, { onError: () => { appliedChoice.current = null; } });
     }
   }, [profile, profileLang, preLoginLang, updateProfile]);
 
@@ -203,6 +275,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     setStoredLang(newLang);
     setStoredLangState(newLang);
     setPreLoginLangState(null);
+    setViewLangState(null);
     track("language_changed", { language: newLang });
   }, []);
 

@@ -49,6 +49,11 @@ export function getDict(lang: AppLanguage): Readonly<Record<string, string>> {
   return loaded[lang] ?? en;
 }
 
+/** True once the dictionary of this language is in memory. */
+export function isLocaleLoaded(lang: AppLanguage): boolean {
+  return !!loaded[lang];
+}
+
 /** Lazy-load a locale. Resolves once the dict is available. */
 export async function loadLocale(lang: AppLanguage): Promise<Readonly<Record<string, string>>> {
   const cached = loaded[lang];

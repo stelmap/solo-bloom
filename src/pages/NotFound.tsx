@@ -3,7 +3,7 @@ import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft, Home, Compass } from "lucide-react";
 import { SeoHead } from "@/components/SeoHead";
-import { useLanguage, setStoredLang } from '@/i18n/LanguageContext';
+import { useLanguage, setViewLang, clearViewLang } from '@/i18n/LanguageContext';
 import { localizedPath, publicLanguage, PUBLIC_NAV_COPY } from '@/lib/publicLanguage';
 
 const ASCII_GHOST = String.raw`
@@ -19,7 +19,8 @@ const NotFound = () => {
   const { lang: stored, t } = useLanguage();
   const lang = publicLanguage(new URLSearchParams(location.search).get('lang')) ?? stored;
   const copy = PUBLIC_NAV_COPY[lang];
-  useEffect(() => { if (lang !== stored) setStoredLang(lang); }, [lang, stored]);
+  useEffect(() => { if (lang !== stored) setViewLang(lang); }, [lang, stored]);
+  useEffect(() => () => clearViewLang(), []);
   useEffect(() => {
     console.error("404 Error: User attempted to access non-existent route:", location.pathname);
   }, [location.pathname]);

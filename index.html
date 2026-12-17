@@ -4,6 +4,35 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#0F172A" />
+    <!-- Runs before anything is painted. Reads one saved language code only.
+         1. Any address that is not a home page: hide the English home snapshot this file carries,
+            so sign-in and app pages never flash it while the app starts.
+         2. Returning visitor on the bare home address: go to the language this browser remembers.
+            Sign-in callbacks and addresses that name a language are left alone.
+         Keep in step with rememberedLandingTarget in src/lib/landingRoutes.ts. -->
+    <script>
+      (function () {
+        try {
+          var p = location.pathname;
+          if (!/^\/(?:(?:uk|en|pl|de|fr|ru)\/?)?$/.test(p)) {
+            var s = document.createElement("style");
+            s.textContent = "#landing-prerender{display:none!important}";
+            document.head.appendChild(s);
+            return;
+          }
+          if (p !== "/") return;
+          if (/[?&](lang|code|error)=/.test(location.search) || /access_token|error=/.test(location.hash)) return;
+          var l = localStorage.getItem("app_lang") || localStorage.getItem("landing_lang");
+          if (/^(uk|pl|de|fr|ru)$/.test(l || "")) {
+            var q = location.search.replace(/^\?/, "");
+            var root = document.documentElement;
+            root.style.visibility = "hidden";
+            setTimeout(function () { root.style.visibility = ""; }, 3000);
+            location.replace("/" + l + "/" + (q ? "?" + q : "") + location.hash);
+          }
+        } catch (e) {}
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <!-- Preload the exact Inter 700 woff2 subset used by the hero H1 so the
