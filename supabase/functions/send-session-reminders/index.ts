@@ -227,7 +227,7 @@ Deno.serve(async (req) => {
       .update({ status: 'reminder_sent' } as any)
       .eq('id', apt.id)
 
-    console.log('Reminder processed', { appointmentId: apt.id, client: client.name })
+    console.log('Reminder processed', { appointmentId: apt.id })
   }
 
   console.log('Reminder job complete', { sent: sentCount, telegram: telegramCount, skipped: skippedCount })

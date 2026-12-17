@@ -52,13 +52,14 @@ async function world(mail: Mail = {}, over: Over = {}) {
   const paths: Record<string, (auth: string | null, extra?: Record<string, unknown>) => Promise<Outcome>> = {
     reminder: (auth, extra) => handleReminder({
       now: () => 1766000000000, log, verifyUser: async () => user(tokenOf(auth)),
-      getAppointment: async (id) => ({ row: id === APT && user(tokenOf(auth)) === OWNER ? { id, clients: { name: "Synthetic Client", email } } : null }),
+      getAppointment: async (id) => ({ row: id === APT && user(tokenOf(auth)) === OWNER ? { id, scheduled_at: "2026-12-21T09:00:00Z", clients: { name: "Synthetic Client", email } } : null }),
+      ownerName: async () => "Synthetic Specialist",
       latestConfirmationToken: async () => "confirm-token-synthetic", send,
     }, auth, { appointmentId: APT, language: "uk", specialistName: "Synthetic Specialist", sessionDate: "21 грудня 2026", sessionTime: "09:00", nonce: "click-1", ...extra }),
     agreement: (auth, extra) => handleAgreementInvitation({
       log, verifyUser: async () => user(tokenOf(auth)),
       invitationExists: async (_h, clientId, userId) => clientId === CLIENT && userId === OWNER,
-      getClient: async (id) => ({ row: id === CLIENT ? { name: "Synthetic Client", email } : null }), send,
+      getClient: async (id) => ({ row: id === CLIENT ? { name: "Synthetic Client", email } : null }), ownerName: async () => "Synthetic Specialist", send,
     }, auth, { clientId: CLIENT, agreementUrl: `https://solo-bizz.com/agreement/${TOKEN}`, language: "uk", specialistName: "Synthetic Specialist", ...extra }),
     decline: (auth, extra) => handleDeclined({
       log, verifyUser: async (t) => user(t),
@@ -237,4 +238,19 @@ Deno.test("a database failure is answered as a code, never as its message", asyn
   assertEquals(res, { status: 500, body: { error: "internal_error" } });
   assert(!lines.join().includes("example.test") && !lines.join().includes("secret"));
   assertEquals((await deliver("[t]", () => {}, async () => { throw Object.assign(new Error("boom " + TO), { status: 503 }) })).body, { error: "send_failed", providerStatus: 503 });
+});
+
+Deno.test("reminder and agreement: names, date and time come from saved records, never from the request", async () => {
+  const w = await world();
+  try {
+    await w.paths.reminder(owner, { specialistName: "Spoofed Bank", sessionDate: "31 лютого", sessionTime: "99:99" });
+    await w.paths.agreement(owner, { specialistName: "Spoofed Bank", clientName: "Spoofed Person", language: "xx" });
+    assertEquals(w.captured.size, 2);
+    for (const m of w.captured.values()) {
+      const all = m.html + m.text + m.subject;
+      assert(!all.includes("Spoofed") && !all.includes("31 лютого") && !all.includes("99:99"), "request text reached the email");
+      assert(all.includes("Synthetic Specialist"));
+    }
+    assert([...w.captured.values()][0].html.includes("09:00"));
+  } finally { await w.close(); }
 });

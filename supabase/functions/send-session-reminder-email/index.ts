@@ -23,6 +23,10 @@ Deno.serve(async (req) => {
         .select('id, client_id, scheduled_at, clients(name, email)').eq('id', id).maybeSingle()
       return { row: (data as any) ?? null, failed: !!error }
     },
+    ownerName: async (userId) => {
+      const { data } = await supabase.from('profiles').select('full_name, business_name').eq('user_id', userId).maybeSingle()
+      return ((data as any)?.full_name || (data as any)?.business_name || undefined) as string | undefined
+    },
     latestConfirmationToken: async (appointmentId) => {
       const { data } = await supabase.from('session_confirmations')
         .select('token').eq('appointment_id', appointmentId).order('created_at', { ascending: false }).limit(1).maybeSingle()

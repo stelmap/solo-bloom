@@ -20,7 +20,7 @@ export async function handleReviewStatus(deps: Deps, authHeader: string | null, 
 
     const reviewId = typeof body?.reviewId === 'string' ? body.reviewId : null
     const kind = body?.kind === 'approved' || body?.kind === 'rejected' ? body.kind : null
-    const message = typeof body?.message === 'string' ? body.message.slice(0, 1000) : undefined
+    const message = typeof body?.message === 'string' ? body.message.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim().slice(0, 1000) || undefined : undefined
     if (!reviewId || !kind) return { status: 400, body: { error: 'invalid_body' } }
 
     const { row: review, failed } = await deps.getReview(reviewId)

@@ -31,7 +31,7 @@ export async function handleCancellation(deps: Deps, authHeader: string | null, 
 
     const lang = LANGS.includes(body?.language) ? body.language : 'en'
     const ctx = await deps.ownerContext(apt.user_id, lang)
-    const when = apt.scheduled_at ? formatSlot(apt.scheduled_at, lang) : { sessionDate: txt(body?.sessionDate, 60), sessionTime: txt(body?.sessionTime, 30) }
+    const when = apt.scheduled_at ? formatSlot(apt.scheduled_at, lang) : {}
     return await deliver(tag, deps.log, () => deps.send('session-cancellation', client.email!, {
       idempotencyKey: `session-cancel-${appointmentId}`,
       templateData: {

@@ -337,6 +337,13 @@
       "when": 1797452713282,
       "tag": "0047_booking_request_origin",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1797532085730,
+      "tag": "0048_security_lock_prepayment_functions_and_revisions",
+      "breakpoints": true
     }
   ]
 }

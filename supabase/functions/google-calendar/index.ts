@@ -207,12 +207,14 @@ Deno.serve(async (req) => {
     }
     for (const table of ["google_calendar_external_blocks", "google_calendar_sync_queue", "google_calendar_sync_state", "google_calendar_event_links", "google_calendar_issues", "google_calendar_connections"]) {
       const { error } = await db.from(table).delete().eq("user_id", userId);
-      if (error) throw new Error(`${table}: ${error.message}`);
+      if (error) { console.error("[google-calendar] disconnect cleanup failed", table, error.code ?? ""); throw new Error("disconnect_failed"); }
     }
     await deleteConnectionKeyForUser(userId, CONNECTOR_ID);
     return json({ ok: true });
   } catch (e) {
+    // Details stay in the server log; the caller only gets a short code.
     console.error("[google-calendar] failed", e);
-    return json({ error: String((e as Error).message ?? e).slice(0, 300) }, 500);
+    const code = String((e as Error)?.message ?? "");
+    return json({ error: /^[a-z0-9_]{1,48}$/.test(code) ? code : "internal_error" }, 500);
   }
 });

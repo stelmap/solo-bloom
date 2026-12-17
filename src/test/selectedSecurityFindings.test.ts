@@ -5,8 +5,9 @@ describe('selected security fixes', () => {
   const preview = readFileSync('supabase/functions/share-preview/index.ts', 'utf8');
   const migration = readFileSync('drizzle/migrations/0031_revoke_confirmation_for_terminal_meetings.sql', 'utf8');
 
-  it('signs preview photos under public storage permissions only', () => {
-    expect(preview).toContain('await anon.storage.from("therapist-profile-files").createSignedUrl');
+  it('serves preview photos under public storage permissions only, without handing out a signed link', () => {
+    expect(preview).toContain('await anon.storage.from("therapist-profile-files").download(path)');
+    expect(preview).not.toContain('createSignedUrl');
     expect(preview).not.toContain('SUPABASE_SERVICE_ROLE_KEY');
     expect(preview).not.toContain('admin.storage');
   });

@@ -21,6 +21,10 @@ Deno.serve(async (req) => {
         .eq('token_hash', tokenHash).eq('client_id', clientId).eq('user_id', userId).maybeSingle()
       return !!data
     },
+    ownerName: async (userId) => {
+      const { data } = await supabase.from('profiles').select('full_name, business_name').eq('user_id', userId).maybeSingle()
+      return ((data as any)?.full_name || (data as any)?.business_name || undefined) as string | undefined
+    },
     getClient: async (clientId) => {
       // RLS limits this read to the caller's own clients.
       const { data, error } = await supabase.from('clients').select('name, email').eq('id', clientId).maybeSingle()

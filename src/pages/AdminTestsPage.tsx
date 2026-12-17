@@ -1,4 +1,6 @@
 import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
 import { Navigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { AppLayout } from "@/components/AppLayout";
@@ -24,9 +26,9 @@ import {
 import { CheckCircle2, XCircle, MinusCircle, FlaskConical } from "lucide-react";
 import { UserDeletionRegressionCard } from "@/components/admin/UserDeletionRegressionCard";
 import {
-  TEST_REGISTRY,
   TEST_SECTIONS,
   summarizeBySection,
+  type TestEntry,
   type TestSection,
   type TestStatus,
 } from "@/lib/testRegistry";
@@ -64,7 +66,20 @@ export default function AdminTestsPage() {
   const [section, setSection] = useState<TestSection | "all">("all");
   const [query, setQuery] = useState("");
 
-  const summaries = useMemo(() => summarizeBySection(), []);
+  const isAdmin = user?.email === ADMIN_EMAIL;
+  // The entries come from the backend, which checks the admin role before answering.
+  const registry = useQuery({
+    queryKey: ["admin-tests", user?.id],
+    enabled: isAdmin,
+    staleTime: 5 * 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.functions.invoke("admin-tests");
+      if (error) throw error;
+      return ((data as { tests?: TestEntry[] } | null)?.tests ?? []) as TestEntry[];
+    },
+  });
+  const tests = useMemo(() => registry.data ?? [], [registry.data]);
+  const summaries = useMemo(() => summarizeBySection(tests), [tests]);
 
   const totals = useMemo(() => {
     return summaries.reduce(
@@ -87,7 +102,7 @@ export default function AdminTestsPage() {
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return TEST_REGISTRY.filter((t) => {
+    return tests.filter((t) => {
       if (section !== "all" && t.section !== section) return false;
       if (!q) return true;
       return (
@@ -96,7 +111,7 @@ export default function AdminTestsPage() {
         t.section.toLowerCase().includes(q)
       );
     });
-  }, [section, query]);
+  }, [section, query, tests]);
 
   const barData = summaries.map((s) => ({
     section: s.section,
@@ -112,7 +127,16 @@ export default function AdminTestsPage() {
   ].filter((d) => d.value > 0);
 
   if (!user) return <Navigate to="/auth" replace />;
-  if (user.email !== ADMIN_EMAIL) return <Navigate to="/dashboard" replace />;
+  if (!isAdmin) return <Navigate to="/dashboard" replace />;
+  if (registry.isLoading || registry.isError) {
+    return (
+      <AppLayout>
+        <div className="p-6 text-sm text-muted-foreground" role="status">
+          {registry.isLoading ? "Loading…" : "The test overview could not be loaded. Only administrators can open it."}
+        </div>
+      </AppLayout>
+    );
+  }
 
   return (
     <AppLayout>

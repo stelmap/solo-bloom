@@ -1,6 +1,7 @@
 // Decision logic for the agreement invitation email (network-free; see index.ts).
 import { deliver, internalFailure, type Log, type Outcome, type Send } from '../_shared/email-notice.ts'
 
+const LANGS = ['uk', 'en', 'pl', 'de', 'fr', 'ru']
 const ALLOWED_ORIGINS = ['https://solo-bizz.com', 'https://www.solo-bizz.com', 'https://solo-bizz.lovable.app', 'https://preview--solo-bizz.lovable.app']
 
 export interface Deps {
@@ -10,6 +11,8 @@ export interface Deps {
   invitationExists(tokenHash: string, clientId: string, userId: string): Promise<boolean>
   /** Owner-scoped read of the caller's own client. */
   getClient(clientId: string): Promise<{ row: { name?: string | null; email?: string | null } | null; failed?: boolean }>
+  /** The caller's own saved display name; never taken from the request. */
+  ownerName(userId: string): Promise<string | undefined>
   send: Send
 }
 
@@ -40,13 +43,14 @@ export async function handleAgreementInvitation(deps: Deps, authHeader: string |
     if (failed) { deps.log(`${tag} lookup_failed`); return { status: 400, body: { error: 'lookup_failed' } } }
     if (!client?.email) return { status: 400, body: { error: 'client_has_no_email' } }
 
+    const specialistName = await deps.ownerName(userId)
     return await deliver(tag, deps.log, () => deps.send('agreement-invitation', client.email!, {
       idempotencyKey: `agreement-invite-${token}`,
       templateData: {
-        clientName: body?.clientName ?? client.name,
-        specialistName: body?.specialistName,
+        clientName: client.name ?? undefined,
+        specialistName,
         agreementUrl,
-        language: body?.language ?? 'en',
+        language: LANGS.includes(body?.language) ? body.language : 'en',
       },
     }))
   } catch (e) {

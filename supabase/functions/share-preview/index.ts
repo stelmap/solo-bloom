@@ -19,15 +19,18 @@ const BOOK: Record<string, string> = {
 };
 
 type P = Record<string, unknown>;
-async function photoUrl(p: P | null, fallback?: unknown): Promise<string | null> {
-  const path = p && typeof p.photo === "string" ? p.photo : null;
-  if (path) {
-    // Sign as a public visitor: storage enforces the published-file allow-list,
-    // owner path and profile access gate, even for a forged published.photo.
-    const { data } = await anon.storage.from("therapist-profile-files").createSignedUrl(path, 60 * 60);
-    if (data?.signedUrl) return data.signedUrl;
-  }
+const photoPath = (p: P | null) => (p && typeof p.photo === "string" && p.photo ? p.photo : null);
+/** The photo is served by this function (see `img=1`), so no long-lived link to the file is handed out. */
+function photoUrl(p: P | null, self: string, fallback?: unknown): string | null {
+  if (photoPath(p)) return `${self}&img=1`;
   return typeof fallback === "string" && fallback.startsWith("https://") ? fallback : null;
+}
+/** Read as a public visitor: storage enforces the published-file allow-list on every request. */
+async function servePhoto(p: P | null): Promise<Response> {
+  const path = photoPath(p);
+  const { data } = path ? await anon.storage.from("therapist-profile-files").download(path) : { data: null };
+  if (!data || !/^image\/(jpeg|png|webp|gif)$/.test(data.type)) return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
+  return new Response(data, { headers: { "content-type": data.type, "cache-control": "public, max-age=300", "x-content-type-options": "nosniff" } });
 }
 const nameOf = (p: P) => [p.first_name, p.patronymic, p.last_name].filter((x) => typeof x === "string" && x.trim()).join(" ").replace(/\s+/g, " ").trim();
 
@@ -36,18 +39,21 @@ Deno.serve(async (req) => {
   const slug = u.searchParams.get("p");
   const token = u.searchParams.get("b");
   let target = SITE, title = "Solo .Bizz", desc = "", image: string | null = null, lang = "en";
+  const wantsPhoto = u.searchParams.get("img") === "1";
+  const selfBase = slug && KEY.test(slug) ? `${URL_}/functions/v1/share-preview?p=${slug}` : token && KEY.test(token) ? `${URL_}/functions/v1/share-preview?b=${token}` : "";
 
   try {
     if (slug && KEY.test(slug)) {
       target = `${SITE}/therapist/${slug}`;
       const { data } = await anon.rpc("public_get_therapist_profile_by_slug", { p_slug: slug });
       const d = data as { profile?: P; language?: string } | null;
+      if (wantsPhoto) return await servePhoto(d?.profile ?? null);
       if (d?.profile) {
         const p = d.profile;
         lang = d.language ?? "en";
         title = [nameOf(p), p.title].filter(Boolean).join(" — ") || title;
         desc = plain(p.about_html) || (Array.isArray(p.expertise) ? p.expertise.join(", ") : "");
-        image = await photoUrl(p);
+        image = photoUrl(p, selfBase);
       }
     } else if (token && KEY.test(token)) {
       target = `${SITE}/book/${token}`;
@@ -56,22 +62,25 @@ Deno.serve(async (req) => {
         anon.rpc("public_get_therapist_profile", { p_token: token }),
       ]);
       const row = (Array.isArray(page) ? page[0] : page) as P | null;
+      if (wantsPhoto) return await servePhoto(row?.is_active ? ((prof ?? null) as P | null) : null);
       if (row?.is_active) {
         lang = String(row.language ?? "en");
         const p = (prof ?? null) as P | null;
         const name = (p && nameOf(p)) || String(row.display_name ?? row.business_name ?? "");
         title = [name, BOOK[lang] ?? BOOK.en].filter(Boolean).join(" — ");
         desc = (p && plain(p.about_html)) || [p?.title, row.business_name].filter(Boolean).join(" · ") || (BOOK[lang] ?? BOOK.en);
-        image = await photoUrl(p, row.avatar_url);
+        image = photoUrl(p, selfBase, row.avatar_url);
       }
     }
   } catch (e) {
     console.error("share-preview", e);
+    if (wantsPhoto) return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
   }
+  if (wantsPhoto) return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
 
   title = clip(title, 90);
   desc = clip(desc || title, 200);
-  const self = `${URL_}/functions/v1/share-preview${u.search}`;
+  const self = selfBase || `${URL_}/functions/v1/share-preview`;
   const img = image ? `<meta property="og:image" content="${esc(image)}"><meta name="twitter:image" content="${esc(image)}">` : "";
   const html = `<!doctype html><html lang="${esc(lang)}"><head><meta charset="utf-8">
 <title>${esc(title)}</title><meta name="description" content="${esc(desc)}">
