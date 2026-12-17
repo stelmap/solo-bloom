@@ -2,7 +2,8 @@ import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState }
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
-import { useWorkingSchedule } from "@/hooks/useData";
+import { useProfile, useWorkingSchedule } from "@/hooks/useData";
+import { bookingSharedSettings, validBookingDuration } from "@/lib/bookingDuration";
 import { dowToWeekday } from "@/lib/bookingAvailabilitySync";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -152,6 +153,7 @@ export const BookingAvailabilitySection = forwardRef<BookingAvailabilityHandle, 
       },
     });
     const { data: workingSchedule } = useWorkingSchedule();
+    const { data: profile } = useProfile();
 
     const [selected, setSelected] = useState<number[]>(DEFAULT_DAYS);
     const [from, setFrom] = useState(DEFAULT_FROM);
@@ -184,8 +186,9 @@ export const BookingAvailabilitySection = forwardRef<BookingAvailabilityHandle, 
         hydrated.current = true;
         return;
       }
-      // No availability yet — try working schedule (loaded async)
-      if (workingSchedule === undefined) return;
+      // No availability yet — try working schedule (loaded async). The first rows also carry
+      // the default meeting duration, so wait until the saved Calendar Settings are known.
+      if (workingSchedule === undefined || !profile) return;
       const working = (workingSchedule || []).filter((w: any) => w.is_working);
       let days = DEFAULT_DAYS;
       let start = DEFAULT_FROM;
@@ -205,7 +208,7 @@ export const BookingAvailabilitySection = forwardRef<BookingAvailabilityHandle, 
       // Persist the initialized defaults so public slots work immediately.
       void persist(days, start, end, n, h).catch(() => undefined);
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [availability, isLoading, workingSchedule, userId]);
+    }, [availability, isLoading, workingSchedule, userId, profile]);
 
     const dirty = hydrated.current && baseline.current !== snapshot(selected, from, until, notice, horizon);
     useEffect(() => {
@@ -224,9 +227,17 @@ export const BookingAvailabilitySection = forwardRef<BookingAvailabilityHandle, 
     async function persist(days: number[], start: string, end: string, noticeHours: number, horizonDays: number) {
       if (!userId) return;
       const base = (availability as any[])?.[0];
+      // Duration comes from Calendar Settings (never from the rows being replaced);
+      // the break is kept as saved, zero included.
+      let profileDuration = validBookingDuration((profile as any)?.default_duration);
+      if (!profileDuration) {
+        const { data: saved, error: profileErr } = await supabase
+          .from("profiles").select("default_duration").eq("user_id", userId).maybeSingle();
+        if (profileErr) throw profileErr;
+        profileDuration = validBookingDuration((saved as any)?.default_duration);
+      }
       const shared = {
-        session_duration_minutes: base?.session_duration_minutes ?? 60,
-        buffer_minutes: base?.buffer_minutes ?? 10,
+        ...bookingSharedSettings(base, profileDuration),
         min_notice_hours: noticeHours,
         max_horizon_days: horizonDays,
       };

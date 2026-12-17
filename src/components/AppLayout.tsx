@@ -10,6 +10,7 @@ import { PaddleMigrationBanner } from "./PaddleMigrationBanner";
 import { useSoundReminder } from "@/hooks/useSoundReminder";
 import { useTaxAccrualSync } from "@/hooks/useData";
 import { track } from "@/lib/analytics";
+import { useBookingDurationSync } from "@/hooks/useBookingDurationSync";
 import { GrowthEngine } from "./growth/GrowthEngine";
 
 const PRODUCT_ENTERED_KEY = "__product_entered_at";
@@ -23,6 +24,7 @@ export function AppLayout({ children, fluid = false, wide = false }: { children:
   useGoogleCalendarFlush();
   useEffect(() => { claimStoredReferral().catch(() => {}); }, []);
   useTaxAccrualSync();
+  useBookingDurationSync();
 
   useEffect(() => {
     // Fire `product_entered` once per browser session on first authenticated render.

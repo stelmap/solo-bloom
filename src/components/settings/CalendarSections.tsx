@@ -21,7 +21,8 @@ import { useLanguage } from "@/i18n/LanguageContext";
 import { supabase } from "@/integrations/supabase/client";
 import { format } from "date-fns";
 import { Plus, Trash2, CalendarOff, Image as ImageIcon, Check, Loader2 } from "lucide-react";
-import { syncBookingAvailabilityFromSchedule, getInheritFlag } from "@/lib/bookingAvailabilitySync";
+import { syncBookingAvailabilityFromSchedule, syncBookingDuration, getInheritFlag } from "@/lib/bookingAvailabilitySync";
+import { useQueryClient } from "@tanstack/react-query";
 import { describeError } from "@/lib/errorMessages";
 
 const HOUR_OPTIONS = Array.from({ length: 24 }, (_, i) => `${i.toString().padStart(2, "0")}:00`);
@@ -65,6 +66,7 @@ export function WorkingHoursSection() {
   const updateProfile = useUpdateProfile();
   const { data: workingSchedule } = useWorkingSchedule();
   const upsertSchedule = useUpsertWorkingSchedule();
+  const qc = useQueryClient();
 
   const [form, setForm] = useState({
     work_hours_start: "09:00", work_hours_end: "18:00", time_format: "24h", default_duration: 60,
@@ -104,8 +106,21 @@ export function WorkingHoursSection() {
         updateProfile.mutateAsync(form),
         upsertSchedule.mutateAsync(schedule),
       ]);
-      if (user && getInheritFlag(user.id)) {
-        await syncBookingAvailabilityFromSchedule(user.id, schedule);
+      if (user) {
+        // Booking hours follow the working schedule only when the schedule itself was changed
+        // here; a change of the default duration alone must never rewrite booking hours.
+        const key = (days: { day_of_week: number; is_working: boolean; start_time: string; end_time: string }[]) =>
+          JSON.stringify([...days].sort((a, b) => a.day_of_week - b.day_of_week)
+            .map(d => [d.day_of_week, !!d.is_working, String(d.start_time).slice(0, 5), String(d.end_time).slice(0, 5)]));
+        const scheduleChanged = !workingSchedule || workingSchedule.length === 0 || key(workingSchedule as any) !== key(schedule);
+        if (getInheritFlag(user.id) && scheduleChanged) {
+          await syncBookingAvailabilityFromSchedule(user.id, schedule, form.default_duration);
+        } else {
+          // The public link without a service uses the default duration saved above.
+          await syncBookingDuration(user.id, form.default_duration);
+        }
+        qc.invalidateQueries({ queryKey: ["booking_availability", user.id] });
+        qc.invalidateQueries({ queryKey: ["booking-availability-rules", user.id] });
       }
       setSavedAt(Date.now());
       toast({ title: t("settings.saved") });

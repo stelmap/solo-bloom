@@ -324,3 +324,8 @@ Implementation delegated to the separate “Real interactive product experience�
 - [ ] Waits on owner approval: docs/analytics/CRIT-FIX-01-visitor-totals.sql (one read-only function; not applied).
 - [ ] Waits on owner answer: group meeting price is per participant or for the whole meeting? No code or record changed until answered.
 - [ ] Manual: real booking from a phone in another time zone on the published site; Safari/iPhone.
+
+## BOOK-DUR-01 (preview only, 17 Dec 2026) — report in docs/booking/BOOK-DUR-01.md
+- [x] App: public booking without a service follows Calendar Settings default duration; saved availability value is brought in line on save and on the owner's next sign-in; break kept separately.
+- [ ] Waits on owner approval: docs/booking/BOOK-DUR-01-migration.sql (five booking functions read the calendar default; no table or row change; not applied). Until applied, a practice whose owner has not opened the app since the update still shows the old duration.
+- [ ] Manual after release: one real booking on the published link (label, start times, request, confirmed meeting).

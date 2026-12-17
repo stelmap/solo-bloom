@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { bookingSharedSettings, validBookingDuration } from "@/lib/bookingDuration";
 
 // working_schedule.day_of_week: 1=Mon..7=Sun
 // booking_availability.weekday: 0=Sun..6=Sat
@@ -13,9 +14,36 @@ export type ScheduleDay = {
 
 const t = (s: string) => (s && s.length === 5 ? `${s}:00` : s);
 
+/** The saved Calendar Settings default duration, read fresh so a save never relies on a stale copy. */
+async function savedDefaultDuration(userId: string): Promise<number | null> {
+  const { data, error } = await supabase.from("profiles").select("default_duration").eq("user_id", userId).maybeSingle();
+  if (error) throw error;
+  return validBookingDuration((data as any)?.default_duration);
+}
+
+/**
+ * Brings the duration stored with the booking availability rows in line with the
+ * Calendar Settings default. Touches that one value only: hours, weekdays, intervals,
+ * notice, horizon and the break stay exactly as saved. Does nothing when already equal.
+ */
+export async function syncBookingDuration(userId: string, defaultDuration?: number | null): Promise<boolean> {
+  const duration = validBookingDuration(defaultDuration) ?? (await savedDefaultDuration(userId));
+  if (!duration) return false;
+  const { data: stale, error: readError } = await supabase
+    .from("booking_availability").select("id").eq("user_id", userId).neq("session_duration_minutes", duration).limit(1);
+  if (readError) throw readError;
+  if (!stale || stale.length === 0) return false;
+  const { error } = await supabase
+    .from("booking_availability").update({ session_duration_minutes: duration } as any)
+    .eq("user_id", userId).neq("session_duration_minutes", duration);
+  if (error) throw error;
+  return true;
+}
+
 export async function syncBookingAvailabilityFromSchedule(
   userId: string,
   schedule: ScheduleDay[],
+  defaultDuration?: number | null,
 ) {
   // Make sure the session is still valid and belongs to this user, otherwise
   // row-level security would silently reject the writes below.
@@ -32,9 +60,9 @@ export async function syncBookingAvailabilityFromSchedule(
   if (readError) throw readError;
 
   const first = (existing && (existing as any[])[0]) as any | undefined;
+  const profileDuration = validBookingDuration(defaultDuration) ?? (await savedDefaultDuration(userId));
   const shared = {
-    session_duration_minutes: first?.session_duration_minutes ?? 60,
-    buffer_minutes: first?.buffer_minutes ?? 10,
+    ...bookingSharedSettings(first, profileDuration),
     min_notice_hours: first?.min_notice_hours ?? 24,
     max_horizon_days: first?.max_horizon_days ?? 30,
   };
