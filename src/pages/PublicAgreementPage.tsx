@@ -15,6 +15,7 @@ import { downloadSignedAgreementPdf, type SignedAgreementData } from "@/lib/sign
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { describeError } from "@/lib/errorMessages";
 import { SeoHead } from "@/components/SeoHead";
+import { documentLanguageOf, hasSessionBlock } from "@/lib/agreementStarters";
 
 
 type Control =
@@ -361,7 +362,10 @@ export default function PublicAgreementPage() {
   const therapistDisplay = info?.therapist_name || info?.business_name || t("pa.defaultTherapist");
   const therapistInitial = (therapistDisplay || "?").trim().charAt(0).toUpperCase();
 
-  const docLanguage = access?.language || info?.language || "en";
+  // The document keeps the language it was written in (saved in its snapshot); the page around it,
+  // the code email and the client's own preferences stay in the client's communication language.
+  const savedDocLanguage = documentLanguageOf(access?.content);
+  const docLanguage = savedDocLanguage || access?.language || info?.language || "en";
   const docVars = buildVarMap({
     clientFirstName: firstName,
     clientLastName: lastName,
@@ -392,6 +396,7 @@ export default function PublicAgreementPage() {
           signedName: accepted.typedName,
           acceptedAt: accepted.at,
           language: docLanguage,
+          documentLanguage: savedDocLanguage,
           documentId: accepted.id,
           versionLabel: `v${access.template_version_number ?? 1}.${access.revision_number ?? 1}`,
           evidenceHash: accepted.hash,
@@ -597,19 +602,20 @@ export default function PublicAgreementPage() {
         </div>
       </div>
 
-      <article className="prose prose-sm max-w-none">
+      <article className="prose prose-sm max-w-none" lang={savedDocLanguage ?? undefined}>
         <h1 className="text-2xl font-bold text-foreground">{renderDoc(access.content.title)}</h1>
         {access.therapist_name && <p className="text-sm text-muted-foreground">{t("pa.from")} {access.therapist_name}</p>}
         <div className="mt-6 space-y-6">
           {(() => {
             const sections = stripLegacySessionFormatsSection(access.content.sections);
             const hasServices = sections.some((s) => s.id === "services");
+            const showFormats = hasSessionBlock(access.content);
             return sections.map((s, idx) => (
               <section key={s.id}>
                 <h2 className="text-lg font-semibold text-foreground">{renderDoc(s.heading)}</h2>
                 <div className="text-sm text-foreground whitespace-pre-wrap">{renderDoc(s.body)}</div>
-                {s.id === "services" && <SessionFormatsBlock data={access.content} />}
-                {!hasServices && idx === sections.length - 1 && <SessionFormatsBlock data={access.content} />}
+                {showFormats && s.id === "services" && <SessionFormatsBlock data={access.content} documentLanguage={savedDocLanguage} />}
+                {showFormats && !hasServices && idx === sections.length - 1 && <SessionFormatsBlock data={access.content} documentLanguage={savedDocLanguage} />}
               </section>
             ));
           })()}

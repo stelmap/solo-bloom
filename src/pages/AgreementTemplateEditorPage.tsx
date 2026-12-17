@@ -25,6 +25,9 @@ import { useLanguage } from "@/i18n/LanguageContext";
 import { SessionFormatsBlock, stripLegacySessionFormatsSection } from "@/components/SessionFormatsBlock";
 import { buildVarMap, interpolateText } from "@/lib/agreementInterpolate";
 import { describeError } from "@/lib/errorMessages";
+import { hasSessionBlock, starterIdentity, unfinishedMarkers, type DocumentLanguage, type StarterKey } from "@/lib/agreementStarters";
+import { DocumentLanguageBadge } from "@/components/agreements/DocumentLanguageBadge";
+import { agreementCatalogText } from "@/i18n/agreementCatalogText";
 
 
 const SUPPORTED_CURRENCIES: CurrencyCode[] = ["EUR", "UAH", "PLN", "USD"];
@@ -53,6 +56,9 @@ type Content = {
   cycleMode?: CycleMode;
   cycleLength?: number | "";
   frequency?: string;
+  /** Starter identity (AGR-06): kept through every save and new draft, never edited here. */
+  starterKey?: StarterKey;
+  documentLanguage?: DocumentLanguage;
 };
 
 
@@ -70,7 +76,8 @@ function uid() { return Math.random().toString(36).slice(2, 10); }
 export default function AgreementTemplateEditorPage() {
   const { versionId } = useParams<{ versionId: string }>();
   const navigate = useNavigate();
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
+  const catalogText = agreementCatalogText(lang);
   const { data: services = [] } = useServices();
   const { code: profileCurrency } = useCurrency();
   const newFormatRef = useRef<string | null>(null);
@@ -104,7 +111,10 @@ export default function AgreementTemplateEditorPage() {
   const previewVars = useMemo(() => buildVarMap({
     therapistFullName: therapistProfile.full_name,
     therapistBusinessName: therapistProfile.business_name,
-  }), [therapistProfile]);
+    language: content.documentLanguage,
+  }), [therapistProfile, content.documentLanguage]);
+  const showSessionBlock = hasSessionBlock(content);
+  const markerCount = useMemo(() => (starterIdentity(content) ? unfinishedMarkers(content, controls).length : 0), [content, controls]);
 
 
   function openExpand(opts: { title: string; value: string; multiline?: boolean; onSave: (v: string) => void }) {
@@ -167,6 +177,7 @@ export default function AgreementTemplateEditorPage() {
         cycleMode: rawCycleMode,
         cycleLength: typeof c.cycleLength === "number" ? c.cycleLength : "",
         frequency: typeof c.frequency === "string" ? c.frequency : "",
+        ...(starterIdentity(c) ?? {}),
       });
 
       const rawCtrls = Array.isArray(data.controls) ? (data.controls as any[]) : [];
@@ -384,8 +395,19 @@ export default function AgreementTemplateEditorPage() {
           {/* Editor */}
           <div className="space-y-6">
             <Card>
-              <CardHeader><CardTitle className="text-base">{t("ae.content")}</CardTitle></CardHeader>
+              <CardHeader>
+                <CardTitle className="text-base flex flex-wrap items-center gap-2">
+                  {t("ae.content")}
+                  {content.documentLanguage && <DocumentLanguageBadge language={content.documentLanguage} label={catalogText.documentLanguage} />}
+                </CardTitle>
+              </CardHeader>
               <CardContent className="space-y-4">
+                {content.starterKey === "safety_plan" && (
+                  <p className="text-xs text-muted-foreground rounded border border-border bg-muted/40 p-2" role="note">{catalogText.safetyTemplateNote}</p>
+                )}
+                {markerCount > 0 && (
+                  <p className="text-xs text-muted-foreground" role="note" data-testid="editor-markers">{catalogText.editorMarkers(markerCount)}</p>
+                )}
                 <div>
                   <Label>{t("ae.title")}</Label>
                   <div className="flex gap-1">
@@ -443,7 +465,7 @@ export default function AgreementTemplateEditorPage() {
                         })} />
                       </div>
                     </div>
-                    {idx === 0 && (
+                    {idx === 0 && showSessionBlock && (
                       <Card className="mt-6">
                         <CardHeader><CardTitle className="text-base">{t("af.title")}</CardTitle></CardHeader>
                         <CardContent className="space-y-4">
@@ -698,6 +720,7 @@ export default function AgreementTemplateEditorPage() {
               <CardHeader><CardTitle className="text-base">{t("ae.preview")} ({preview})</CardTitle></CardHeader>
               <CardContent>
                 <div
+                  lang={content.documentLanguage}
                   className={
                     "mx-auto border border-border rounded bg-background p-4 overflow-auto " +
                     (preview === "mobile" ? "max-w-[380px]" : "w-full")
@@ -711,11 +734,11 @@ export default function AgreementTemplateEditorPage() {
                       <section key={s.id} className="mb-4">
                         {s.heading && <h3 className="font-medium mb-1">{interpolateText(s.heading, previewVars)}</h3>}
                         <p className="text-sm text-foreground whitespace-pre-wrap">{interpolateText(s.body, previewVars)}</p>
-                        {s.id === "services" && (
-                          <SessionFormatsBlock data={content} />
+                        {showSessionBlock && s.id === "services" && (
+                          <SessionFormatsBlock data={content} documentLanguage={content.documentLanguage} />
                         )}
-                        {!hasServices && s === content.sections[content.sections.length - 1] && (
-                          <SessionFormatsBlock data={content} />
+                        {showSessionBlock && !hasServices && s === content.sections[content.sections.length - 1] && (
+                          <SessionFormatsBlock data={content} documentLanguage={content.documentLanguage} />
                         )}
                       </section>
                     ));

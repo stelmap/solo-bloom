@@ -1,4 +1,5 @@
 import { useLanguage } from "@/i18n/LanguageContext";
+import { agreementDocumentText } from "@/i18n/agreementDocumentText";
 
 export type CycleMode = "specified" | "indefinite" | "hidden";
 
@@ -36,8 +37,28 @@ export function hasSessionFormatsContent(data: SessionFormatsData): boolean {
   );
 }
 
-export function SessionFormatsBlock({ data, compact = false }: { data: SessionFormatsData; compact?: boolean }) {
-  const { t } = useLanguage();
+export function SessionFormatsBlock({ data, compact = false, documentLanguage }: {
+  data: SessionFormatsData;
+  compact?: boolean;
+  /** Language the document is written in; when saved (uk/pl) the block's labels follow it instead of the interface. */
+  documentLanguage?: string | null;
+}) {
+  const { t: tUi } = useLanguage();
+  const doc = agreementDocumentText(documentLanguage);
+  const t = (key: string, vars?: Record<string, string>): string => {
+    if (doc) {
+      switch (key) {
+        case "af.label": return doc.service;
+        case "af.duration": return doc.duration;
+        case "af.price": return doc.price;
+        case "common.min": return doc.min;
+        case "af.cycleLine": return doc.cycleLine(vars?.n ?? "");
+        case "af.cycleIndefiniteLine": return doc.cycleIndefiniteLine;
+        case "af.frequencyLine": return doc.frequencyLine(vars?.v ?? "");
+      }
+    }
+    return tUi(key, vars);
+  };
   const formats = data.sessionFormats ?? [];
   const mode = normalizeCycleMode(data);
   const anyPrice = formats.some((f) => f.price !== "" && f.price != null);

@@ -1,5 +1,6 @@
 // deno-lint-ignore-file no-explicit-any
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { snapshotLanguage } from "../_shared/agreement-language.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -126,10 +127,12 @@ Deno.serve(async (req) => {
 
     // Personalize content
     const language = String((client as any).communication_language || "en");
+    // Dates and fallbacks inside the document follow the language it was written in.
+    const documentLanguage = snapshotLanguage(rev.content_snapshot, language);
     const signedAtIso: string | null = acceptance?.accepted_at || inv.accepted_at || null;
     const [first_name, ...rest] = String(client.name || "").trim().split(/\s+/);
-    const notSpecified = notSpecifiedLabel(language);
-    const signedAtLabel = formatSignedAt(signedAtIso, language);
+    const notSpecified = notSpecifiedLabel(documentLanguage);
+    const signedAtLabel = formatSignedAt(signedAtIso, documentLanguage);
     const vars: Record<string, string> = {
       "client.first_name": first_name || "",
       "client.last_name": rest.join(" "),

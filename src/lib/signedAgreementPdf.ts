@@ -1,5 +1,6 @@
 import jsPDF from "jspdf";
 import { notoSansRegularBase64, notoSansBoldBase64 } from "./notoSansFont";
+import { agreementDocumentText } from "@/i18n/agreementDocumentText";
 
 export type SignedControl = {
   id: string;
@@ -20,7 +21,10 @@ export type SignedAgreementData = {
   therapistName: string;
   signedName: string;
   acceptedAt: string;
+  /** Language used for dates and shown on the copy: the document's saved language when it has one, otherwise the client's communication language (legacy). */
   language: string;
+  /** Language saved in the document snapshot (uk/pl); absent on documents made before AGR-06. */
+  documentLanguage?: string | null;
   documentId: string;
   versionLabel: string;
   evidenceHash?: string;
@@ -37,9 +41,22 @@ export type SignedPdfLabels = {
   version: string;
   evidenceHash: string;
   sessionFormats: string;
+  min?: string;
 };
 
-export function generateSignedAgreementPdf(data: SignedAgreementData, labels: SignedPdfLabels): jsPDF {
+/** Labels of a signed copy: the document's own language when it is saved in the snapshot, the caller's labels otherwise. */
+export function signedLabelsFor(data: Pick<SignedAgreementData, "documentLanguage">, fallback: SignedPdfLabels): SignedPdfLabels {
+  const doc = agreementDocumentText(data.documentLanguage);
+  if (!doc) return fallback;
+  return {
+    acknowledgements: doc.acknowledgements, signature: doc.signature, signedAt: doc.signedAt, client: doc.client,
+    therapist: doc.therapist, language: doc.language, documentId: doc.documentId, version: doc.version,
+    evidenceHash: doc.evidenceHash, sessionFormats: doc.sessionFormats, min: doc.min,
+  };
+}
+
+export function generateSignedAgreementPdf(data: SignedAgreementData, uiLabels: SignedPdfLabels): jsPDF {
+  const labels = signedLabelsFor(data, uiLabels);
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   doc.addFileToVFS("NotoSans-Regular.ttf", notoSansRegularBase64);
   doc.addFont("NotoSans-Regular.ttf", "NotoSans", "normal");
@@ -101,7 +118,7 @@ export function generateSignedAgreementPdf(data: SignedAgreementData, labels: Si
     write(labels.sessionFormats, { size: 12, bold: true, gap: 1 });
     formats.forEach((f) => {
       const parts = [f.label || "—"];
-      if (f.durationMinutes) parts.push(`${f.durationMinutes} min`);
+      if (f.durationMinutes) parts.push(`${f.durationMinutes} ${labels.min ?? "min"}`);
       if (f.price !== "" && f.price != null) parts.push(`${f.price} ${f.currency || ""}`.trim());
       write(`• ${parts.join(" · ")}`, { size: 10, gap: 0.5 });
     });
@@ -125,7 +142,7 @@ export function generateSignedAgreementPdf(data: SignedAgreementData, labels: Si
   write(`${labels.signature}: ${data.signedName}`, { size: 11, bold: true, gap: 1 });
   write(`${labels.signedAt}: ${formatDateTime(data.acceptedAt, data.language)}`, { size: 10, gap: 3 });
 
-  write(`${labels.language}: ${data.language.toUpperCase()}`, { size: 8, color: gray, gap: 0.5 });
+  write(`${labels.language}: ${data.documentLanguage === "uk" ? "UA Українська" : data.documentLanguage === "pl" ? "PL Polski" : data.language.toUpperCase()}`, { size: 8, color: gray, gap: 0.5 });
   write(`${labels.version}: ${data.versionLabel}`, { size: 8, color: gray, gap: 0.5 });
   write(`${labels.documentId}: ${data.documentId}`, { size: 8, color: gray, gap: 0.5 });
   if (data.evidenceHash) write(`${labels.evidenceHash}: ${data.evidenceHash}`, { size: 8, color: gray, gap: 0 });

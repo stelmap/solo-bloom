@@ -1,5 +1,6 @@
 // deno-lint-ignore-file no-explicit-any
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { preVerificationTitle } from "../_shared/agreement-language.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -62,7 +63,7 @@ Deno.serve(async (req) => {
       business_name: profile?.business_name || "",
       therapist_avatar_url: profile?.avatar_url || "",
       masked_email: maskEmail(String(inv.email_bound || "").toLowerCase()),
-      agreement_title: String(contentRaw?.title || ""),
+      agreement_title: preVerificationTitle(contentRaw),
       language,
       revoked,
       expired,

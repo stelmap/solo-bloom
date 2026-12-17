@@ -25,12 +25,16 @@ import { Download, FileCheck2 } from "lucide-react";
 import { describeError } from "@/lib/errorMessages";
 import { requestEmail } from "@/lib/emailOutcome";
 import { emailFailureMessage } from "@/i18n/emailOutcomeText";
+import { documentLanguageOf, hasSessionBlock, isTitleLocked, markersBlockingLink, starterIdentity, templateIdentity, type DocumentLanguage } from "@/lib/agreementStarters";
+import { DocumentLanguageBadge } from "@/components/agreements/DocumentLanguageBadge";
+import { agreementCatalogText } from "@/i18n/agreementCatalogText";
 
 
 type Template = {
   id: string;
   name: string;
   description: string | null;
+  is_system_starter?: boolean | null;
 };
 type ActiveVersion = {
   id: string;
@@ -72,6 +76,8 @@ function randomToken(): string {
   return Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+const LANGUAGE_BADGE_CODE: Record<DocumentLanguage, string> = { uk: "UA", pl: "PL" };
+
 const STATUS_STYLE: Record<string, string> = {
   draft: "bg-muted text-muted-foreground",
   sent: "bg-accent text-accent-foreground",
@@ -85,6 +91,7 @@ const STATUS_STYLE: Record<string, string> = {
 export function ClientAgreementsCard({ clientId, clientEmail, clientName, maxItems }: { clientId: string; clientEmail: string | null; clientName: string; maxItems?: number }) {
   const { user } = useAuth();
   const { t, lang } = useLanguage();
+  const catalogText = agreementCatalogText(lang);
   const [instances, setInstances] = useState<Instance[]>([]);
   const [templates, setTemplates] = useState<Array<Template & { activeVersion: ActiveVersion | null }>>([]);
   const [invitations, setInvitations] = useState<Record<string, Invitation | undefined>>({});
@@ -119,7 +126,8 @@ export function ClientAgreementsCard({ clientId, clientEmail, clientName, maxIte
     })();
   }, [user]);
 
-  const previewVars = useMemo(() => {
+  /** Variables for one document: its saved language decides dates and fallbacks, the client's language is the legacy fallback. */
+  const varsFor = useMemo(() => (content: unknown) => {
     const { first, last } = splitClientName(clientName);
     return buildVarMap({
       clientFirstName: first,
@@ -127,20 +135,22 @@ export function ClientAgreementsCard({ clientId, clientEmail, clientName, maxIte
       clientEmail: clientEmail || "",
       therapistFullName: therapistProfile.full_name,
       therapistBusinessName: therapistProfile.business_name,
-      language: clientLanguage,
+      language: documentLanguageOf(content) ?? clientLanguage,
       signedAt: null,
     });
   }, [clientName, clientEmail, therapistProfile, clientLanguage]);
+  const previewVars = useMemo(() => varsFor(previewInst?.content), [varsFor, previewInst]);
 
   function prepareSigned(d: SignedAgreementData): SignedAgreementData {
     const { first, last } = splitClientName(clientName);
+    const docLanguage = d.documentLanguage || clientLanguage;
     const vars = buildVarMap({
       clientFirstName: first,
       clientLastName: last,
       clientEmail: clientEmail || "",
       therapistFullName: therapistProfile.full_name,
       therapistBusinessName: therapistProfile.business_name,
-      language: clientLanguage,
+      language: docLanguage,
       signedAt: d.acceptedAt,
     });
     return {
@@ -152,8 +162,8 @@ export function ClientAgreementsCard({ clientId, clientEmail, clientName, maxIte
         body: interpolateText(sec.body || "", vars),
       })),
       controls: (d.controls || []).map((c) => ({ ...c, label: interpolateText(c.label || "", vars) })),
-      therapistName: therapistProfile.full_name || therapistProfile.business_name || notSpecifiedLabel(clientLanguage),
-      language: clientLanguage,
+      therapistName: therapistProfile.full_name || therapistProfile.business_name || notSpecifiedLabel(docLanguage),
+      language: docLanguage,
     };
   }
 
@@ -224,7 +234,7 @@ export function ClientAgreementsCard({ clientId, clientEmail, clientName, maxIte
 
     const [{ data: ins }, { data: tpls }, { data: vers }] = await Promise.all([
       supabase.from("agreement_instances").select("*").eq("client_id", clientId).order("created_at", { ascending: false }),
-      supabase.from("agreement_templates").select("id,name,description"),
+      supabase.from("agreement_templates").select("id,name,description,is_system_starter"),
       supabase.from("agreement_template_versions").select("id,template_id,version_number,content,controls,status").eq("status", "active"),
     ]);
 
@@ -292,6 +302,7 @@ export function ClientAgreementsCard({ clientId, clientEmail, clientName, maxIte
           signedName: a.typed_name || "",
           acceptedAt: a.accepted_at,
           language: lang,
+          documentLanguage: documentLanguageOf(content),
           documentId: a.id,
           versionLabel: `v${tv?.version_number ?? 1}.${rev.revision_number ?? 1}`,
           evidenceHash: a.evidence_hash || "",
@@ -309,6 +320,9 @@ export function ClientAgreementsCard({ clientId, clientEmail, clientName, maxIte
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [clientId, user?.id]);
 
   const availableTemplates = templates.filter((tpl) => tpl.activeVersion);
+  /** Document language of a template in the picker: saved in its active version, or the pre-AGR-06 Ukrainian starter. */
+  const templateLanguage = (tpl: Template & { activeVersion: ActiveVersion | null }): DocumentLanguage | null =>
+    tpl.activeVersion ? templateIdentity(tpl, [tpl.activeVersion])?.documentLanguage ?? null : null;
 
   async function createInstance() {
     if (!user || !pickedTemplate) return;
@@ -371,6 +385,12 @@ export function ClientAgreementsCard({ clientId, clientEmail, clientName, maxIte
     }
     if (!instance.current_revision_id) {
       toast({ title: t("agreements.toast.noRevision"), variant: "destructive" });
+      return;
+    }
+    // Catalogue documents are not shared while editable [[…]] fields are still unfilled.
+    const unfinished = markersBlockingLink(instance.content, instance.controls);
+    if (unfinished.length > 0) {
+      toast({ title: catalogText.blockedTitle, description: catalogText.blockedDesc(unfinished.length, t("agreements.card.customize")), variant: "destructive" });
       return;
     }
     try {
@@ -464,13 +484,17 @@ export function ClientAgreementsCard({ clientId, clientEmail, clientName, maxIte
             const tplName = templates.find((tp) => tp.activeVersion?.id === inst.template_version_id)?.name
               ?? t("agreements.card.agreement");
             const inv = invitations[inst.id];
+            const instLanguage = documentLanguageOf(inst.content);
             const canLink = inst.status !== "accepted" && inst.status !== "revoked";
             const canRevoke = inv && !inv.revoked_at && !inv.accepted_at && inst.status !== "accepted";
             return (
               <div key={inst.id} className="border border-border rounded-lg p-3 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <div className="font-medium text-sm text-foreground">{tplName}</div>
+                    <div className="font-medium text-sm text-foreground flex flex-wrap items-center gap-2">
+                      {tplName}
+                      {instLanguage && <DocumentLanguageBadge language={instLanguage} label={catalogText.documentLanguage} short />}
+                    </div>
                     <div className="text-xs text-muted-foreground">
                       {format(new Date(inst.created_at), "d MMM yyyy, HH:mm")}
                     </div>
@@ -573,7 +597,7 @@ export function ClientAgreementsCard({ clientId, clientEmail, clientName, maxIte
               <SelectContent>
                 {availableTemplates.map((tpl) => (
                   <SelectItem key={tpl.id} value={tpl.id}>
-                    {tpl.name} · v{tpl.activeVersion?.version_number}
+                    {templateLanguage(tpl) ? `${LANGUAGE_BADGE_CODE[templateLanguage(tpl)!]} · ` : ""}{tpl.name} · v{tpl.activeVersion?.version_number}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -671,12 +695,13 @@ export function ClientAgreementsCard({ clientId, clientEmail, clientName, maxIte
             {(() => {
               const sections = stripLegacySessionFormatsSection(previewInst?.content?.sections);
               const hasServices = sections.some((s: any) => s?.id === "services");
+              const showFormats = hasSessionBlock(previewInst?.content);
               return sections.map((s: any, idx: number) => (
-                <section key={s.id}>
+                <section key={s.id} lang={documentLanguageOf(previewInst?.content) ?? undefined}>
                   <h2 className="text-base font-semibold text-foreground mb-1">{interpolateText(s.heading, previewVars)}</h2>
                   <div className="text-sm text-foreground whitespace-pre-wrap">{interpolateText(s.body, previewVars)}</div>
-                  {s.id === "services" && <SessionFormatsBlock data={previewInst?.content ?? {}} />}
-                  {!hasServices && idx === sections.length - 1 && <SessionFormatsBlock data={previewInst?.content ?? {}} />}
+                  {showFormats && s.id === "services" && <SessionFormatsBlock data={previewInst?.content ?? {}} documentLanguage={documentLanguageOf(previewInst?.content)} />}
+                  {showFormats && !hasServices && idx === sections.length - 1 && <SessionFormatsBlock data={previewInst?.content ?? {}} documentLanguage={documentLanguageOf(previewInst?.content)} />}
                 </section>
               ));
             })()}
@@ -713,10 +738,21 @@ export function ClientAgreementsCard({ clientId, clientEmail, clientName, maxIte
               <div className="space-y-1">
                 <label className="text-xs font-medium text-muted-foreground">{t("agreements.edit.docTitle")}</label>
                 <Input
+                  aria-label={t("agreements.edit.docTitle")}
                   value={editContent.title ?? ""}
+                  disabled={isTitleLocked(editContent)}
                   onChange={(e) => setEditContent({ ...editContent, title: e.target.value })}
                 />
+                {isTitleLocked(editContent) && <p className="text-xs text-muted-foreground">{catalogText.titleLocked}</p>}
               </div>
+              {starterIdentity(editContent)?.starterKey === "safety_plan" && (
+                <p className="text-xs text-muted-foreground rounded border border-border bg-muted/40 p-2" role="note">{catalogText.safetyDraftNote}</p>
+              )}
+              {markersBlockingLink(editContent, editInst?.controls).length > 0 && (
+                <p className="text-xs text-muted-foreground" role="status" data-testid="draft-markers">
+                  {catalogText.markersLeft(markersBlockingLink(editContent, editInst?.controls).length)}
+                </p>
+              )}
               <div className="space-y-3">
                 {(editContent.sections ?? []).map((s: any, idx: number) => (
                   <div key={s.id ?? idx} className="border border-border rounded-md p-3 space-y-2">

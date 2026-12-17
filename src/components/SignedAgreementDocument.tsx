@@ -1,6 +1,7 @@
 import { useLanguage } from "@/i18n/LanguageContext";
 import { SessionFormatsBlock } from "@/components/SessionFormatsBlock";
-import { formatDateTime, type SignedAgreementData, type SignedPdfLabels } from "@/lib/signedAgreementPdf";
+import { formatDateTime, signedLabelsFor, type SignedAgreementData, type SignedPdfLabels } from "@/lib/signedAgreementPdf";
+import { LANGUAGE_BADGE, isDocumentLanguage } from "@/lib/agreementStarters";
 import { Check, Square, CheckSquare, ShieldCheck } from "lucide-react";
 
 export function useSignedPdfLabels(): SignedPdfLabels {
@@ -20,9 +21,21 @@ export function useSignedPdfLabels(): SignedPdfLabels {
 }
 
 export function SignedAgreementDocument({ data }: { data: SignedAgreementData }) {
-  const { t } = useLanguage();
+  const { t: tUi } = useLanguage();
+  const uiLabels = useSignedPdfLabels();
+  // The copy is printed in the document's own language when the snapshot carries one.
+  const labels = signedLabelsFor(data, uiLabels);
+  const own: Record<string, string> = {
+    "signed.acknowledgements": labels.acknowledgements, "signed.signature": labels.signature, "signed.signedAt": labels.signedAt,
+    "signed.client": labels.client, "signed.therapist": labels.therapist, "signed.language": labels.language,
+    "signed.documentId": labels.documentId, "signed.version": labels.version, "signed.evidenceHash": labels.evidenceHash,
+  };
+  const t = (key: string) => own[key] ?? tUi(key);
+  const languageLabel = isDocumentLanguage(data.documentLanguage)
+    ? `${LANGUAGE_BADGE[data.documentLanguage].code} ${LANGUAGE_BADGE[data.documentLanguage].name}`
+    : (data.language || "").toUpperCase();
   return (
-    <div className="space-y-5">
+    <div className="space-y-5" lang={data.documentLanguage || undefined}>
       <div className="flex items-center gap-2 text-xs text-success">
         <ShieldCheck className="h-4 w-4" /> {t("signed.readOnly")}
       </div>
@@ -44,7 +57,7 @@ export function SignedAgreementDocument({ data }: { data: SignedAgreementData })
             {s.heading && <h3 className="text-base font-semibold text-foreground mb-1">{s.heading}</h3>}
             {s.body && <div className="text-sm text-foreground whitespace-pre-wrap">{s.body}</div>}
             {s.id === "services" && (
-              <SessionFormatsBlock data={{ sessionFormats: data.sessionFormats, cycleLength: data.cycleLength, frequency: data.frequency }} />
+              <SessionFormatsBlock data={{ sessionFormats: data.sessionFormats, cycleLength: data.cycleLength, frequency: data.frequency }} documentLanguage={data.documentLanguage} />
             )}
           </section>
         ))}
@@ -84,7 +97,7 @@ export function SignedAgreementDocument({ data }: { data: SignedAgreementData })
       </div>
 
       <div className="rounded-md bg-muted/40 p-3 text-[11px] text-muted-foreground space-y-0.5 break-all">
-        <p>{t("signed.language")}: {(data.language || "").toUpperCase()}</p>
+        <p>{t("signed.language")}: {languageLabel}</p>
         <p>{t("signed.version")}: {data.versionLabel}</p>
         <p>{t("signed.documentId")}: {data.documentId}</p>
         {data.evidenceHash && <p>{t("signed.evidenceHash")}: {data.evidenceHash}</p>}

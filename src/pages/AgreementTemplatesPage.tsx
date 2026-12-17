@@ -8,7 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "@/hooks/use-toast";
-import { Plus, FileText, Archive, CheckCircle2, Pencil, Sparkles, Check, X, Trash2 } from "lucide-react";
+import { Plus, FileText, Archive, CheckCircle2, Pencil, Check, X, Trash2 } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -19,12 +19,10 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import {
-  STARTER_TEMPLATE_NAME,
-  STARTER_TEMPLATE_DESCRIPTION,
-  STARTER_TEMPLATE_CONTENT,
-  STARTER_TEMPLATE_CONTROLS,
-} from "@/lib/agreementStarterTemplate";
+import { findStarterTemplate, openOrCreateStarter, templateIdentity, type DocumentLanguage, type StarterKey } from "@/lib/agreementStarters";
+import { StarterCatalog } from "@/components/agreements/StarterCatalog";
+import { DocumentLanguageBadge } from "@/components/agreements/DocumentLanguageBadge";
+import { agreementCatalogText } from "@/i18n/agreementCatalogText";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { describeError } from "@/lib/errorMessages";
 
@@ -44,6 +42,7 @@ type Version = {
   status: "draft" | "active" | "archived";
   activated_at: string | null;
   created_at: string;
+  content?: unknown;
 };
 
 export default function AgreementTemplatesPage() {
@@ -54,12 +53,14 @@ export default function AgreementTemplatesPage() {
   const [loading, setLoading] = useState(true);
   const [newName, setNewName] = useState("");
   const [creating, setCreating] = useState(false);
-  const [seeding, setSeeding] = useState(false);
+  const [seeding, setSeeding] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<Template | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
+  const catalogText = agreementCatalogText(lang);
+  const allVersions = Object.values(versions).flat();
 
   async function deleteTemplate(tpl: Template) {
     setDeleting(true);
@@ -224,64 +225,22 @@ export default function AgreementTemplatesPage() {
     await load();
   }
 
-  async function loadStarter() {
-    if (!user) return;
-    setSeeding(true);
+  /** Catalogue pick: adds this kind + language as its own editable v1 draft, or reopens the saved one untouched. */
+  async function pickStarter(key: StarterKey, language: DocumentLanguage) {
+    if (!user || seeding) return;
+    setSeeding(`${key}:${language}`);
     try {
-      // Prevent duplicates: reuse existing system starter template if present.
-      const { data: existing } = await supabase
-        .from("agreement_templates")
-        .select("id")
-        .eq("user_id", user.id)
-        .eq("is_system_starter", true)
-        .limit(1)
-        .maybeSingle();
-      if (existing) {
-        const { data: existingVersion } = await supabase
-          .from("agreement_template_versions")
-          .select("id")
-          .eq("template_id", existing.id)
-          .order("version_number", { ascending: false })
-          .limit(1)
-          .maybeSingle();
-        toast({ title: t("agreements.starter.done"), description: t("agreements.templates.starterExists") });
-        if (existingVersion) navigate(`/settings/agreements/version/${existingVersion.id}`);
-        return;
-      }
-      const { data: tpl, error } = await supabase
-        .from("agreement_templates")
-        .insert({
-          user_id: user.id,
-          name: STARTER_TEMPLATE_NAME,
-          description: STARTER_TEMPLATE_DESCRIPTION,
-          language: "uk",
-          is_system_starter: true,
-        })
-        .select()
-        .single();
-      if (error || !tpl) throw error ?? new Error("insert failed");
-      const { data: version } = await supabase
-        .from("agreement_template_versions")
-        .insert({
-          template_id: tpl.id,
-          user_id: user.id,
-          version_number: 1,
-          status: "draft",
-          content: STARTER_TEMPLATE_CONTENT as any,
-          controls: STARTER_TEMPLATE_CONTROLS as any,
-        })
-        .select()
-        .single();
-      toast({ title: t("agreements.starter.done") });
-      await load();
-      if (version) navigate(`/settings/agreements/version/${version.id}`);
+      const result = await openOrCreateStarter(supabase, user.id, key, language);
+      toast({ title: result.created ? catalogText.added : catalogText.opened });
+      if (result.created) await load();
+      navigate(`/settings/agreements/version/${result.versionId}`);
     } catch (e: any) {
-      toast({ title: t("agreements.starter.fail"), description: describeError(e?.message), variant: "destructive" });
+      toast({ title: catalogText.failed, description: describeError(e?.message), variant: "destructive" });
+      await load();
     } finally {
-      setSeeding(false);
+      setSeeding(null);
     }
   }
-
 
   return (
     <AppLayout>
@@ -306,12 +265,15 @@ export default function AgreementTemplatesPage() {
             <Button onClick={createTemplate} disabled={creating || !newName.trim()}>
               <Plus className="w-4 h-4 mr-1" /> {t("agreements.templates.create")}
             </Button>
-            <Button variant="outline" onClick={loadStarter} disabled={seeding}>
-              <Sparkles className="w-4 h-4 mr-1" />
-              {seeding ? t("agreements.starter.loading") : t("agreements.starter.button")}
-            </Button>
           </CardContent>
         </Card>
+
+        <StarterCatalog
+          lang={lang}
+          busy={seeding}
+          existing={(key, language) => !!findStarterTemplate(templates, allVersions, key, language)}
+          onPick={pickStarter}
+        />
 
 
         {loading && <div className="text-sm text-muted-foreground">{t("agreements.templates.loading")}</div>}
@@ -324,6 +286,7 @@ export default function AgreementTemplatesPage() {
         <div className="space-y-4">
           {templates.map((tpl) => {
             const vs = versions[tpl.id] || [];
+            const docLanguage = templateIdentity(tpl, vs)?.documentLanguage ?? null;
             return (
               <Card key={tpl.id}>
                 <CardHeader className="flex-row items-center justify-between gap-4 space-y-0">
@@ -349,8 +312,9 @@ export default function AgreementTemplatesPage() {
                         </Button>
                       </div>
                     ) : (
-                      <CardTitle className="text-base flex items-center gap-2">
+                      <CardTitle className="text-base flex flex-wrap items-center gap-2">
                         <FileText className="w-4 h-4" /> {tpl.name}
+                        {docLanguage && <DocumentLanguageBadge language={docLanguage} label={catalogText.documentLanguage} />}
                         <Button
                           size="icon"
                           variant="ghost"
@@ -375,7 +339,7 @@ export default function AgreementTemplatesPage() {
                       </CardTitle>
                     )}
                     <div className="text-xs text-muted-foreground mt-1">
-                      {t("agreements.templates.language")}: {tpl.language.toUpperCase()} · {t("agreements.templates.created", { date: new Date(tpl.created_at).toLocaleDateString() })}
+                      {!docLanguage && <>{t("agreements.templates.language")}: {tpl.language.toUpperCase()} · </>}{t("agreements.templates.created", { date: new Date(tpl.created_at).toLocaleDateString() })}
                     </div>
                   </div>
                 </CardHeader>
