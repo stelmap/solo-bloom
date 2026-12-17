@@ -145,7 +145,7 @@ export const PERSONAL_DATA_UK: StarterBody = {
       id: "controller",
       heading: "1. Хто відповідає за обробку ваших даних",
       body:
-        "Володілець (контролер) персональних даних: {{therapist.full_name}}\nФорма діяльності та реєстраційні дані: [[ВКАЖІТЬ: форма діяльності та реєстраційні дані практики]]\nАдреса: [[ВКАЖІТЬ: поштова адреса]]\nКонтакт із питань персональних даних: [[ВКАЖІТЬ: email або телефон]]\nВідповідальна особа з питань захисту даних: [[ВКАЖІТЬ: контакт відповідальної особи або «не призначено»]]",
+        "Володілець (контролер) персональних даних: {{therapist.full_name}}\nФорма діяльності та реєстраційні дані: {{therapist.registration}}\nАдреса: {{therapist.address}}\nКонтакт із питань персональних даних: {{therapist.email}}, {{therapist.phone}}\nВідповідальна особа з питань захисту даних: [[ВКАЖІТЬ: контакт відповідальної особи або «не призначено»]]",
     },
     {
       id: "purposes",
@@ -199,7 +199,7 @@ export const PERSONAL_DATA_UK: StarterBody = {
       id: "optional-consent",
       heading: "10. Окрема добровільна згода: нагадування електронною поштою",
       body:
-        "Мета: надсилати вам електронною поштою нагадування про заплановані зустрічі.\nЯкі дані використовуються: ваша адреса електронної пошти, дата і час зустрічі. Нагадування не містять відомостей про здоров'я чи зміст нашої роботи.\nПідстава: ваша згода. Ви надаєте її, позначивши окреме необов'язкове поле нижче; спочатку воно не позначене. Підпис під цим документом сам по собі згодою не є.\nЯкщо ви не даєте згоди: нагадування не надсилаються, а послуги ви отримуєте так само.\nВідкликання: згоду можна відкликати будь-коли і так само просто, як її надано, — повідомленням за контактом із розділу 1 або усно на зустрічі. Відкликання не впливає на законність обробки, здійсненої до нього.",
+        "Мета: надсилати вам електронною поштою нагадування про заплановані зустрічі.\nЯкі дані використовуються: ваша адреса електронної пошти ({{client.email}}), дата і час зустрічі. Нагадування не містять відомостей про здоров'я чи зміст нашої роботи.\nПідстава: ваша згода. Ви надаєте її, позначивши окреме необов'язкове поле нижче; спочатку воно не позначене. Підпис під цим документом сам по собі згодою не є.\nЯкщо ви не даєте згоди: нагадування не надсилаються, а послуги ви отримуєте так само.\nВідкликання: згоду можна відкликати будь-коли і так само просто, як її надано, — повідомленням за контактом із розділу 1 або усно на зустрічі. Відкликання не впливає на законність обробки, здійсненої до нього.",
     },
     {
       id: "signature",
@@ -243,7 +243,7 @@ export const PERSONAL_DATA_PL: StarterBody = {
       id: "controller",
       heading: "1. Kto odpowiada za przetwarzanie danych",
       body:
-        "Administrator danych osobowych: {{therapist.full_name}}\nForma działalności i dane rejestrowe: [[UZUPEŁNIJ: forma działalności i dane rejestrowe praktyki]]\nAdres: [[UZUPEŁNIJ: adres korespondencyjny]]\nKontakt w sprawach danych osobowych: [[UZUPEŁNIJ: e-mail lub telefon]]\nInspektor ochrony danych: [[UZUPEŁNIJ: dane kontaktowe inspektora albo „nie wyznaczono”]]",
+        "Administrator danych osobowych: {{therapist.full_name}}\nForma działalności i dane rejestrowe: {{therapist.registration}}\nAdres: {{therapist.address}}\nKontakt w sprawach danych osobowych: {{therapist.email}}, {{therapist.phone}}\nInspektor ochrony danych: [[UZUPEŁNIJ: dane kontaktowe inspektora albo „nie wyznaczono”]]",
     },
     {
       id: "purposes",
@@ -297,7 +297,7 @@ export const PERSONAL_DATA_PL: StarterBody = {
       id: "optional-consent",
       heading: "10. Odrębna dobrowolna zgoda: przypomnienia e-mail",
       body:
-        "Cel: wysyłanie pocztą elektroniczną przypomnień o zaplanowanych spotkaniach.\nWykorzystywane dane: adres e-mail oraz data i godzina spotkania. Przypomnienia nie zawierają informacji o zdrowiu ani o treści naszej pracy.\nPodstawa: Pani/Pana zgoda. Wyraża się ją, zaznaczając osobne, nieobowiązkowe pole poniżej; początkowo pole jest odznaczone. Sam podpis pod tym dokumentem nie oznacza zgody.\nBrak zgody: przypomnienia nie są wysyłane, a z usług korzysta Pani/Pan na takich samych zasadach.\nWycofanie: zgodę można wycofać w dowolnym momencie, równie łatwo, jak się ją wyraziło — wiadomością na kontakt z punktu 1 lub ustnie podczas spotkania. Wycofanie zgody nie wpływa na zgodność z prawem przetwarzania dokonanego przed jej wycofaniem.",
+        "Cel: wysyłanie pocztą elektroniczną przypomnień o zaplanowanych spotkaniach.\nWykorzystywane dane: adres e-mail ({{client.email}}) oraz data i godzina spotkania. Przypomnienia nie zawierają informacji o zdrowiu ani o treści naszej pracy.\nPodstawa: Pani/Pana zgoda. Wyraża się ją, zaznaczając osobne, nieobowiązkowe pole poniżej; początkowo pole jest odznaczone. Sam podpis pod tym dokumentem nie oznacza zgody.\nBrak zgody: przypomnienia nie są wysyłane, a z usług korzysta Pani/Pan na takich samych zasadach.\nWycofanie: zgodę można wycofać w dowolnym momencie, równie łatwo, jak się ją wyraziło — wiadomością na kontakt z punktu 1 lub ustnie podczas spotkania. Wycofanie zgody nie wpływa na zgodność z prawem przetwarzania dokonanego przed jej wycofaniem.",
     },
     {
       id: "signature",
@@ -373,7 +373,7 @@ export const SAFETY_PLAN_UK: StarterBody = {
       id: "professionals",
       heading: "5. Фахівці та служби",
       body:
-        "• Мій спеціаліст: {{therapist.full_name}}, [[ВКАЖІТЬ: телефон і години, коли можна звернутися]]\n• У неробочий час: [[ВКАЖІТЬ: до кого звертатися поза робочими годинами спеціаліста]]\n• Місцева лінія кризової підтримки: [[ВКАЖІТЬ: назва та номер]]\n• Найближче відділення невідкладної допомоги: [[ВКАЖІТЬ: назва та адреса]]\n• Екстрена служба: [[ВКАЖІТЬ: номер]]",
+        "• Мій спеціаліст: {{therapist.full_name}}, {{therapist.phone}}, [[ВКАЖІТЬ: години, коли можна звернутися]]\n• У неробочий час: [[ВКАЖІТЬ: до кого звертатися поза робочими годинами спеціаліста]]\n• Місцева лінія кризової підтримки: [[ВКАЖІТЬ: назва та номер]]\n• Найближче відділення невідкладної допомоги: [[ВКАЖІТЬ: назва та адреса]]\n• Екстрена служба: [[ВКАЖІТЬ: номер]]",
     },
     {
       id: "environment",
@@ -456,7 +456,7 @@ export const SAFETY_PLAN_PL: StarterBody = {
       id: "professionals",
       heading: "5. Specjaliści i służby",
       body:
-        "• Mój specjalista: {{therapist.full_name}}, [[UZUPEŁNIJ: telefon i godziny, w których można się kontaktować]]\n• Poza godzinami pracy: [[UZUPEŁNIJ: do kogo się zwrócić poza godzinami pracy specjalisty]]\n• Lokalny telefon wsparcia w kryzysie: [[UZUPEŁNIJ: nazwa i numer]]\n• Najbliższa placówka pomocy doraźnej: [[UZUPEŁNIJ: nazwa i adres]]\n• Służby ratunkowe: [[UZUPEŁNIJ: numer]]",
+        "• Mój specjalista: {{therapist.full_name}}, {{therapist.phone}}, [[UZUPEŁNIJ: godziny, w których można się kontaktować]]\n• Poza godzinami pracy: [[UZUPEŁNIJ: do kogo się zwrócić poza godzinami pracy specjalisty]]\n• Lokalny telefon wsparcia w kryzysie: [[UZUPEŁNIJ: nazwa i numer]]\n• Najbliższa placówka pomocy doraźnej: [[UZUPEŁNIJ: nazwa i adres]]\n• Służby ratunkowe: [[UZUPEŁNIJ: numer]]",
     },
     {
       id: "environment",

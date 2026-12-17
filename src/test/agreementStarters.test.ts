@@ -47,7 +47,7 @@ describe("six starter documents", () => {
     expect(all).toContain("{{client.first_name}}");
     expect(all).toContain("{{therapist.full_name}}");
     expect(all).toContain("{{document.signed_at}}");
-    expect(all.match(/\{\{[^}]*\}\}/g)!.every((tok) => /^\{\{(client\.(first_name|last_name)|therapist\.full_name|document\.signed_at)\}\}$/.test(tok))).toBe(true);
+    expect(all.match(/\{\{[^}]*\}\}/g)!.every((tok) => /^\{\{(client\.(first_name|last_name|email)|therapist\.(full_name|email|phone|address|registration)|document\.signed_at)\}\}$/.test(tok))).toBe(true);
     // a fresh copy each time: editing one draft never changes the catalogue
     c.sections[0].body = "changed";
     expect(starterContent(k, l).sections[0].body).not.toBe("changed");
@@ -344,5 +344,29 @@ describe("catalogue interface texts", () => {
       expect(t.blockedDesc(3, "X")).toContain("X");
     }
     expect(AGREEMENT_CATALOG_TEXT.uk.title).toBe("Обрати шаблон");
+  });
+});
+
+describe("details from the system in a client's draft", () => {
+  it("fills what the system has and leaves an editable field for what it lacks; the template is untouched", async () => {
+    const { prefillAgreement, registrationLine } = await import("@/lib/agreementPrefill");
+    const tpl = starterContent("personal_data", "uk");
+    const before = JSON.stringify(tpl);
+    const { content } = prefillAgreement(tpl, starterControls("personal_data", "uk"), {
+      therapistEmail: "specialist@example.test", therapistPhone: "", therapistAddress: "Synthetic St 1",
+      therapistRegistration: registrationLine("Synthetic Practice", "ID-000"),
+    });
+    const body = content.sections.find((s: any) => s.id === "controller").body;
+    expect(body).toContain("Форма діяльності та реєстраційні дані: Synthetic Practice, ID-000");
+    expect(body).toContain("Адреса: Synthetic St 1");
+    expect(body).toContain("specialist@example.test, [[ВКАЖІТЬ: телефон спеціаліста]]");
+    expect(body).toContain("{{therapist.full_name}}"); // filled when the client opens the document, as before
+    expect(JSON.stringify(content)).toContain("{{client.email}}");
+    expect(starterIdentity(content)).toEqual({ starterKey: "personal_data", documentLanguage: "uk" });
+    expect(JSON.stringify(tpl)).toBe(before);
+    const pl = prefillAgreement(starterContent("safety_plan", "pl"), [], { therapistPhone: "000 000 000" }).content;
+    expect(pl.sections.find((s: any) => s.id === "professionals").body).toContain("{{therapist.full_name}}, 000 000 000, [[UZUPEŁNIJ: godziny");
+    // a hand-written template gets a blank, not a marker
+    expect(prefillAgreement({ sections: [{ id: "a", heading: "", body: "Тел.: {{therapist.phone}}" }] }, [], {}).content.sections[0].body).toBe("Тел.: _________");
   });
 });

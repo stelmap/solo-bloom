@@ -12,6 +12,7 @@ export type InterpolateVars = {
   signedAt?: string | null;
   /** Document language (client communication language), used for date formatting + fallbacks. */
   language?: string;
+  therapistEmail?: string; therapistPhone?: string; therapistAddress?: string; therapistRegistration?: string; clientPhone?: string;
 };
 
 const PLACEHOLDER = "_________";
@@ -56,6 +57,12 @@ export function buildVarMap(v: InterpolateVars): Record<string, string> {
     "therapist.full_name": therapist,
     "therapist.business_name": (v.therapistBusinessName || "").trim() || notSpecifiedLabel(v.language),
     "document.signed_at": signed,
+    // Filled for good when a client's draft is created (lib/agreementPrefill); here only for the template preview.
+    "therapist.email": (v.therapistEmail || "").trim() || PLACEHOLDER,
+    "therapist.phone": (v.therapistPhone || "").trim() || PLACEHOLDER,
+    "therapist.address": (v.therapistAddress || "").trim() || PLACEHOLDER,
+    "therapist.registration": (v.therapistRegistration || "").trim() || PLACEHOLDER,
+    "client.phone": (v.clientPhone || "").trim() || PLACEHOLDER,
     // Legacy alias kept so older templates keep working — never "today's date".
     "today": signed,
   };

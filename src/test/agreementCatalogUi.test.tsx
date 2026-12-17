@@ -14,7 +14,7 @@ vi.mock("@/integrations/supabase/client", () => ({
     auth: { getUser: async () => ({ data: { user: { id: "owner-1" } }, error: null }) },
   },
 }));
-vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ user: { id: "owner-1" } }) }));
+vi.mock("@/contexts/AuthContext", () => { const auth = { user: { id: "owner-1", email: "owner@example.test" } }; return { useAuth: () => auth }; });
 vi.mock("@/i18n/LanguageContext", async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   const dict: Record<string, Record<string, string>> = {
@@ -60,7 +60,7 @@ const app = (path: string, extra?: ReactNode) => render(
 );
 const db = (): FakeDb => h.db;
 const legacy = () => ({
-  profiles: [{ id: "p1", user_id: OWNER, full_name: "Synthetic Specialist", business_name: "" }],
+  profiles: [{ id: "p1", user_id: OWNER, full_name: "Synthetic Specialist", business_name: "", phone: "000 111 222", public_email: null, business_address: null, business_id: null }],
   clients: [{ id: "client-1", communication_language: "en" }],
   agreement_templates: [
     { id: "legacy", user_id: OWNER, name: "Перейменована угода", description: null, language: "uk", is_system_starter: true, created_at: "2026-05-01T10:00:00Z" },
@@ -223,6 +223,10 @@ describe("client card: individualised plan and the unfinished-field guard", () =
     expect(starterIdentity(inst.content)).toEqual({ starterKey: "safety_plan", documentLanguage: "uk" });
     expect(starterIdentity(db().rows("agreement_revisions")[0].content_snapshot)).toEqual({ starterKey: "safety_plan", documentLanguage: "uk" });
     expect(await screen.findByTestId("doc-lang-uk")).toBeInTheDocument();
+    // details the system has are already in the client's draft; the template keeps its tokens
+    const pros = inst.content.sections.find((x: any) => x.id === "professionals").body;
+    expect(pros).toContain("{{therapist.full_name}}, 000 111 222, [[ВКАЖІТЬ: години");
+    expect(JSON.stringify(db().rows("agreement_template_versions").find((v) => v.id === plan.versionId)!.content)).toContain("{{therapist.phone}}");
 
     fireEvent.click(screen.getByRole("button", { name: /Створити посилання/ }));
     expect(await screen.findByText("Спершу заповніть документ")).toBeInTheDocument();
@@ -246,7 +250,7 @@ describe("client card: individualised plan and the unfinished-field guard", () =
       if (v.includes("[[")) fireEvent.change(el, { target: { value: v.replace(/\[\[[\s\S]*?\]\]/g, "синтетична відповідь") } });
     });
     expect(within(dialog).queryByTestId("draft-markers")).toBeNull();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Зберегти" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Зберегти зміни" }));
     await waitFor(() => expect(db().rows("agreement_revisions")).toHaveLength(2));
     const inst = db().rows("agreement_instances")[0];
     expect(JSON.stringify(inst.content)).toContain("синтетична відповідь");

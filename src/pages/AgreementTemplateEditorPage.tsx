@@ -69,6 +69,11 @@ const AVAILABLE_VARIABLES = [
   "{{therapist.business_name}}",
   "{{therapist.full_name}}",
   "{{today}}",
+  "{{therapist.email}}",
+  "{{therapist.phone}}",
+  "{{therapist.address}}",
+  "{{therapist.registration}}",
+  "{{client.phone}}",
 ];
 
 function uid() { return Math.random().toString(36).slice(2, 10); }
@@ -96,15 +101,15 @@ export default function AgreementTemplateEditorPage() {
     onSave: (v: string) => void;
   } | null>(null);
   const [expandDraft, setExpandDraft] = useState("");
-  const [therapistProfile, setTherapistProfile] = useState<{ full_name: string; business_name: string }>({ full_name: "", business_name: "" });
+  const [therapistProfile, setTherapistProfile] = useState<{ full_name: string; business_name: string; email?: string; phone?: string; address?: string; registration?: string }>({ full_name: "", business_name: "" });
 
   useEffect(() => {
     (async () => {
       const { data: u } = await supabase.auth.getUser();
       const uid = u?.user?.id;
       if (!uid) return;
-      const { data: prof } = await supabase.from("profiles").select("full_name, business_name").eq("user_id", uid).maybeSingle();
-      if (prof) setTherapistProfile({ full_name: (prof as any).full_name || "", business_name: (prof as any).business_name || "" });
+      const { data: prof } = await supabase.from("profiles").select("full_name, business_name, business_id, business_address, phone, public_email").eq("user_id", uid).maybeSingle();
+      if (prof) setTherapistProfile({ full_name: (prof as any).full_name || "", business_name: (prof as any).business_name || "", email: (prof as any).public_email || u?.user?.email || "", phone: (prof as any).phone || "", address: (prof as any).business_address || "", registration: [(prof as any).business_name, (prof as any).business_id].filter(Boolean).join(", ") });
     })();
   }, []);
 
@@ -112,6 +117,7 @@ export default function AgreementTemplateEditorPage() {
     therapistFullName: therapistProfile.full_name,
     therapistBusinessName: therapistProfile.business_name,
     language: content.documentLanguage,
+    therapistEmail: therapistProfile.email, therapistPhone: therapistProfile.phone, therapistAddress: therapistProfile.address, therapistRegistration: therapistProfile.registration,
   }), [therapistProfile, content.documentLanguage]);
   const showSessionBlock = hasSessionBlock(content);
   const markerCount = useMemo(() => (starterIdentity(content) ? unfinishedMarkers(content, controls).length : 0), [content, controls]);

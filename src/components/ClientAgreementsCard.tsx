@@ -28,6 +28,7 @@ import { emailFailureMessage } from "@/i18n/emailOutcomeText";
 import { documentLanguageOf, hasSessionBlock, isTitleLocked, markersBlockingLink, starterIdentity, templateIdentity, type DocumentLanguage } from "@/lib/agreementStarters";
 import { DocumentLanguageBadge } from "@/components/agreements/DocumentLanguageBadge";
 import { agreementCatalogText } from "@/i18n/agreementCatalogText";
+import { prefillAgreement, registrationLine } from "@/lib/agreementPrefill";
 
 
 type Template = {
@@ -330,6 +331,18 @@ export function ClientAgreementsCard({ clientId, clientEmail, clientName, maxIte
     if (!tpl || !tpl.activeVersion) return;
     setCreating(true);
     try {
+      // Details the system already has go into this client's draft only; the template keeps its tokens.
+      const [{ data: prof }, { data: cl }] = await Promise.all([
+        supabase.from("profiles").select("business_name, business_id, business_address, phone, public_email").eq("user_id", user.id).maybeSingle(),
+        supabase.from("clients").select("phone").eq("id", clientId).maybeSingle(),
+      ]);
+      const filled = prefillAgreement(tpl.activeVersion.content, tpl.activeVersion.controls, {
+        therapistEmail: (prof as any)?.public_email || user.email,
+        therapistPhone: (prof as any)?.phone,
+        therapistAddress: (prof as any)?.business_address,
+        therapistRegistration: registrationLine((prof as any)?.business_name, (prof as any)?.business_id),
+        clientPhone: (cl as any)?.phone,
+      });
       const { data: inst, error } = await supabase
         .from("agreement_instances")
         .insert({
@@ -337,14 +350,14 @@ export function ClientAgreementsCard({ clientId, clientEmail, clientName, maxIte
           client_id: clientId,
           template_version_id: tpl.activeVersion.id,
           status: "draft",
-          content: tpl.activeVersion.content,
-          controls: tpl.activeVersion.controls,
+          content: filled.content,
+          controls: filled.controls,
         })
         .select()
         .single();
       if (error) throw error;
 
-      const contentString = JSON.stringify({ c: tpl.activeVersion.content, k: tpl.activeVersion.controls });
+      const contentString = JSON.stringify({ c: filled.content, k: filled.controls });
       const contentHash = await sha256Hex(contentString);
 
       const { data: rev, error: revErr } = await supabase
@@ -353,8 +366,8 @@ export function ClientAgreementsCard({ clientId, clientEmail, clientName, maxIte
           instance_id: inst.id,
           user_id: user.id,
           revision_number: 1,
-          content_snapshot: tpl.activeVersion.content,
-          controls_snapshot: tpl.activeVersion.controls,
+          content_snapshot: filled.content,
+          controls_snapshot: filled.controls,
           content_hash: contentHash,
         })
         .select()
