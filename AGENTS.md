@@ -37,7 +37,7 @@
 - Testimonial translations are keyed by the approved review ID and exact original text; render them only for fetched approved reviews and fall back to the original after edits, preventing stale or fabricated endorsements.
 - Shared booking links use the active interface language in a validated lang query parameter, and Copy/Preview use the same URL; legacy links without that parameter retain visitor language detection.
 - Localize landing calendar client names only in language-specific screenshot asset pointers, never in client records, so presentation changes cannot alter practice data.
-- Share-preview serves the profile photo itself as an anonymous visitor under the published-file storage policy, never a signed link, so unpublished files are unreachable.
+- Share-preview serves the profile photo itself as an anonymous visitor under the published-file storage policy, never a signed link, so unpublished files stay private.
 - Confirmation tokens lock the appointment before the confirmation row and accept only scheduled/confirmed meetings; lookup uses the same status gate so cancellation revokes old links immediately.
 - Landing share images are versioned 1200×630 browser captures of the shared localized hero with fonts loaded; language-path static HTML supplies their initial metadata without JavaScript.
 - Signup email has its own six-language light presentation and optional HTTPS guide; the other account emails share a compact light shell, preserving per-event content, secure links/codes and SDK verification/delivery.
