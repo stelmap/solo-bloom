@@ -1,5 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
-import { bookingSharedSettings, validBookingDuration } from "@/lib/bookingDuration";
+import { bookingSharedSettings, validBookingBreak, validBookingDuration } from "@/lib/bookingDuration";
 
 // working_schedule.day_of_week: 1=Mon..7=Sun
 // booking_availability.weekday: 0=Sun..6=Sat
@@ -40,10 +40,33 @@ export async function syncBookingDuration(userId: string, defaultDuration?: numb
   return true;
 }
 
+/**
+ * Saves a break the owner changed to every availability row of the practice. Touches that
+ * one value only. "none" means there are no rows to carry it yet (first setup).
+ * A write that changes no row is reported as an error, never as success.
+ */
+export async function syncBookingBreak(userId: string, breakMinutes: number): Promise<"changed" | "same" | "none"> {
+  const minutes = validBookingBreak(breakMinutes);
+  if (minutes === null) throw new Error("INVALID_BREAK");
+  const { data: rows, error: readError } = await supabase
+    .from("booking_availability").select("id, buffer_minutes").eq("user_id", userId);
+  if (readError) throw readError;
+  if (!rows || rows.length === 0) return "none";
+  if ((rows as any[]).every((r) => r.buffer_minutes === minutes)) return "same";
+  const { data: written, error } = await supabase
+    .from("booking_availability").update({ buffer_minutes: minutes } as any)
+    .eq("user_id", userId).neq("buffer_minutes", minutes).select("id");
+  if (error) throw error;
+  if (!written || written.length === 0) throw new Error("SESSION_EXPIRED");
+  return "changed";
+}
+
 export async function syncBookingAvailabilityFromSchedule(
   userId: string,
   schedule: ScheduleDay[],
   defaultDuration?: number | null,
+  /** Only when the owner changed the break in the same save; otherwise the saved one is kept. */
+  breakMinutes?: number | null,
 ) {
   // Make sure the session is still valid and belongs to this user, otherwise
   // row-level security would silently reject the writes below.
@@ -63,6 +86,7 @@ export async function syncBookingAvailabilityFromSchedule(
   const profileDuration = validBookingDuration(defaultDuration) ?? (await savedDefaultDuration(userId));
   const shared = {
     ...bookingSharedSettings(first, profileDuration),
+    ...(validBookingBreak(breakMinutes) !== null ? { buffer_minutes: validBookingBreak(breakMinutes) as number } : {}),
     min_notice_hours: first?.min_notice_hours ?? 24,
     max_horizon_days: first?.max_horizon_days ?? 30,
   };

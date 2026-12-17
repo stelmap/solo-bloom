@@ -21,8 +21,10 @@ import { useLanguage } from "@/i18n/LanguageContext";
 import { supabase } from "@/integrations/supabase/client";
 import { format } from "date-fns";
 import { Plus, Trash2, CalendarOff, Image as ImageIcon, Check, Loader2 } from "lucide-react";
-import { syncBookingAvailabilityFromSchedule, syncBookingDuration, getInheritFlag } from "@/lib/bookingAvailabilitySync";
-import { useQueryClient } from "@tanstack/react-query";
+import { syncBookingAvailabilityFromSchedule, syncBookingBreak, syncBookingDuration, getInheritFlag } from "@/lib/bookingAvailabilitySync";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { BOOKING_BREAK_PRESETS, BOOKING_MAX_BREAK, savedBookingBreak, validBookingBreak } from "@/lib/bookingDuration";
+import { breakChipLabel, calendarBreakText } from "@/i18n/calendarBreakText";
 import { describeError } from "@/lib/errorMessages";
 
 const HOUR_OPTIONS = Array.from({ length: 24 }, (_, i) => `${i.toString().padStart(2, "0")}:00`);
@@ -59,7 +61,8 @@ function SaveStatus({ pending, savedAt }: { pending: boolean; savedAt: number | 
 }
 
 export function WorkingHoursSection() {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
+  const BT = calendarBreakText(lang);
   const { toast } = useToast();
   const { user } = useAuth();
   const { data: profile } = useProfile();
@@ -72,6 +75,25 @@ export function WorkingHoursSection() {
     work_hours_start: "09:00", work_hours_end: "18:00", time_format: "24h", default_duration: 60,
   });
   const [schedule, setSchedule] = useState(DEFAULT_SCHEDULE);
+
+  // Break between sessions lives with the booking availability rows (same cache as the Practice page).
+  const { data: availability } = useQuery({
+    queryKey: ["booking_availability", user?.id],
+    enabled: !!user?.id,
+    queryFn: async () => {
+      const { data } = await supabase.from("booking_availability").select("*").eq("user_id", user!.id).order("weekday");
+      return data || [];
+    },
+  });
+  const savedBreak = savedBookingBreak(availability as any[]);
+  const [breakDraft, setBreakDraft] = useState("");
+  const [breakTouched, setBreakTouched] = useState(false);
+  const [breakInvalid, setBreakInvalid] = useState(false);
+  useEffect(() => {
+    if (availability && !breakTouched) setBreakDraft(String(savedBreak));
+  }, [availability, savedBreak, breakTouched]);
+  const editBreak = (value: string) => { setBreakDraft(value); setBreakTouched(true); setBreakInvalid(false); };
+  const breakValue = validBookingBreak(breakDraft);
 
   useEffect(() => {
     if (profile) {
@@ -101,6 +123,14 @@ export function WorkingHoursSection() {
   const isPending = updateProfile.isPending || upsertSchedule.isPending;
 
   const handleSave = async () => {
+    // A break the owner typed must be a whole number of minutes; nothing is saved otherwise.
+    if (breakTouched && breakValue === null) {
+      setBreakInvalid(true);
+      toast({ title: t("common.error"), description: BT.invalid.replace("{max}", String(BOOKING_MAX_BREAK)), variant: "destructive" });
+      return;
+    }
+    // Written only when the owner changed it, so differing saved breaks are never flattened by accident.
+    const newBreak = breakTouched && availability && breakValue !== null && breakValue !== savedBreak ? breakValue : null;
     try {
       await Promise.all([
         updateProfile.mutateAsync(form),
@@ -114,13 +144,19 @@ export function WorkingHoursSection() {
             .map(d => [d.day_of_week, !!d.is_working, String(d.start_time).slice(0, 5), String(d.end_time).slice(0, 5)]));
         const scheduleChanged = !workingSchedule || workingSchedule.length === 0 || key(workingSchedule as any) !== key(schedule);
         if (getInheritFlag(user.id) && scheduleChanged) {
-          await syncBookingAvailabilityFromSchedule(user.id, schedule, form.default_duration);
+          await syncBookingAvailabilityFromSchedule(user.id, schedule, form.default_duration, newBreak);
         } else {
           // The public link without a service uses the default duration saved above.
           await syncBookingDuration(user.id, form.default_duration);
+          // The break is its own value: saved without touching hours, weekdays or intervals.
+          if (newBreak !== null && (await syncBookingBreak(user.id, newBreak)) === "none") {
+            // First setup: no availability yet, so create it from the working schedule with this break.
+            await syncBookingAvailabilityFromSchedule(user.id, schedule, form.default_duration, newBreak);
+          }
         }
-        qc.invalidateQueries({ queryKey: ["booking_availability", user.id] });
+        await qc.invalidateQueries({ queryKey: ["booking_availability", user.id] });
         qc.invalidateQueries({ queryKey: ["booking-availability-rules", user.id] });
+        setBreakTouched(false);
       }
       setSavedAt(Date.now());
       toast({ title: t("settings.saved") });
@@ -137,7 +173,8 @@ export function WorkingHoursSection() {
           <SaveStatus pending={isPending} savedAt={savedAt} />
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 items-start">
+          <div className="space-y-4 min-w-0">
           <div className="space-y-2">
             <Label>{t("settings.workHoursStart")}</Label>
             <Select value={form.work_hours_start} onValueChange={v => setForm(f => ({ ...f, work_hours_start: v }))}>
@@ -162,6 +199,8 @@ export function WorkingHoursSection() {
               </SelectContent>
             </Select>
           </div>
+          </div>
+          <div className="space-y-4 min-w-0">
           <div className="space-y-2">
             <Label htmlFor="default-duration">{t("settings.defaultDuration")}</Label>
             <div className="flex items-center gap-2">
@@ -178,7 +217,7 @@ export function WorkingHoursSection() {
                 }}
                 className="w-24"
               />
-              <span className="text-sm text-muted-foreground">min</span>
+              <span className="text-sm text-muted-foreground">{BT.min}</span>
             </div>
             <div className="flex flex-wrap gap-1.5 pt-1">
               {[30, 45, 50, 60, 75, 90, 120].map(v => (
@@ -186,6 +225,7 @@ export function WorkingHoursSection() {
                   key={v}
                   type="button"
                   onClick={() => setForm(f => ({ ...f, default_duration: v }))}
+                  aria-pressed={form.default_duration === v}
                   className={cn(
                     "text-xs px-2 py-1 rounded-md border transition-colors",
                     form.default_duration === v
@@ -193,10 +233,51 @@ export function WorkingHoursSection() {
                       : "bg-muted/40 text-muted-foreground border-border hover:bg-muted",
                   )}
                 >
-                  {v} min
+                  {v} {BT.min}
                 </button>
               ))}
             </div>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="session-break" id="session-break-label">{BT.label}</Label>
+            <div className="flex items-center gap-2">
+              <Input
+                id="session-break"
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={BOOKING_MAX_BREAK}
+                step={1}
+                value={breakDraft}
+                onChange={e => editBreak(e.target.value)}
+                aria-invalid={breakInvalid || (breakTouched && breakValue === null)}
+                aria-describedby="session-break-hint"
+                className={cn("w-24", (breakInvalid || (breakTouched && breakValue === null)) && "border-destructive focus-visible:ring-destructive")}
+              />
+              <span className="text-sm text-muted-foreground">{BT.min}</span>
+            </div>
+            <div role="group" aria-labelledby="session-break-label" className="flex flex-wrap gap-1.5 pt-1">
+              {BOOKING_BREAK_PRESETS.map(v => (
+                <button
+                  key={v}
+                  type="button"
+                  onClick={() => editBreak(String(v))}
+                  aria-pressed={breakValue === v}
+                  className={cn(
+                    "text-xs px-2 py-1 rounded-md border transition-colors",
+                    breakValue === v
+                      ? "bg-primary text-primary-foreground border-primary"
+                      : "bg-muted/40 text-muted-foreground border-border hover:bg-muted",
+                  )}
+                >
+                  {breakChipLabel(v, BT)}
+                </button>
+              ))}
+            </div>
+            <p id="session-break-hint" className={cn("text-xs", breakTouched && breakValue === null ? "text-destructive" : "text-muted-foreground")}>
+              {breakTouched && breakValue === null ? BT.invalid.replace("{max}", String(BOOKING_MAX_BREAK)) : BT.zeroHint}
+            </p>
+          </div>
           </div>
         </div>
       </div>

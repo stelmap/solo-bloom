@@ -18,6 +18,26 @@ export function validBookingDuration(value: unknown): number | null {
   return Number.isSafeInteger(minutes) && minutes >= 1 && minutes <= BOOKING_MAX_DURATION ? minutes : null;
 }
 
+export const BOOKING_MAX_BREAK = 480;
+export const BOOKING_BREAK_PRESETS = [10, 15, 20, 25, 60] as const;
+
+/**
+ * A break typed by the owner: whole minutes from 0 (no break) to BOOKING_MAX_BREAK.
+ * Blank, negative, fractional or non-numeric input is rejected (null), never rounded.
+ */
+export function validBookingBreak(value: unknown): number | null {
+  const text = String(value ?? "").trim();
+  if (!/^\d{1,4}$/.test(text)) return null;
+  const minutes = Number(text);
+  return minutes <= BOOKING_MAX_BREAK ? minutes : null;
+}
+
+/** The break shown for a practice: the first saved row (same order the booking page uses), 10 when none. */
+export function savedBookingBreak(rows: { buffer_minutes?: unknown; sort_order?: unknown; weekday?: unknown }[] | null | undefined): number {
+  const sorted = [...(rows ?? [])].sort((a, b) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0) || (Number(a.weekday) || 0) - (Number(b.weekday) || 0));
+  return bookingBuffer(sorted[0]?.buffer_minutes);
+}
+
 /** Profile default first; the saved availability value only when the profile has none; then 60. */
 export function genericBookingDuration(profileDefault: unknown, availabilityDuration?: unknown): number {
   return validBookingDuration(profileDefault) ?? validBookingDuration(availabilityDuration) ?? BOOKING_FALLBACK_DURATION;

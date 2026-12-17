@@ -329,3 +329,4 @@ Implementation delegated to the separate “Real interactive product experience�
 - [x] App: public booking without a service follows Calendar Settings default duration; saved availability value is brought in line on save and on the owner's next sign-in; break kept separately.
 - [ ] Waits on owner approval: docs/booking/BOOK-DUR-01-migration.sql (five booking functions read the calendar default; no table or row change; not applied). Until applied, a practice whose owner has not opened the app since the update still shows the old duration.
 - [ ] Manual after release: one real booking on the published link (label, start times, request, confirmed meeting).
+- CAL-BREAK-01 — «Перерва між сесіями» in Calendar Settings: done in Preview (docs/booking/CAL-BREAK-01.md). Waiting: owner check, publish. Open: phone layout of «Робочий графік» rows overflows at 390 px (older issue, not in scope).
