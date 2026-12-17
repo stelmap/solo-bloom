@@ -22,6 +22,7 @@ import {
 } from "@/hooks/useBookingInbox";
 import { toast } from "@/hooks/use-toast";
 import { useLanguage } from "@/i18n/LanguageContext";
+import { emailFailureMessage, emailOutcomeText } from "@/i18n/emailOutcomeText";
 import { Loader2, Mail, Phone, CheckCircle2, XCircle, UserPlus, RefreshCw, AlertCircle, Sparkles } from "lucide-react";
 import { describeError } from "@/lib/errorMessages";
 import { formatWallClock } from "@/lib/timeFormat";
@@ -121,8 +122,12 @@ export default function BookingInboxPage() {
 
   async function handleDecline(req: BookingRequestRow, reason: "cancelled_therapist" | "spam") {
     try {
-      await decline.mutateAsync({ id: req.id, reason, language: lang });
-      toast({ title: reason === "spam" ? t("bookingInbox.toastMarkedSpam") : t("bookingInbox.toastDeclined") });
+      const { email } = await decline.mutateAsync({ id: req.id, reason: reason, language: lang });
+      if (email && email.ok === false) {
+        toast({ title: emailOutcomeText(lang).declinedNoEmail, description: emailFailureMessage(lang, email.code, "manual"), variant: "destructive" });
+      } else {
+        toast({ title: reason === "spam" ? t("bookingInbox.toastMarkedSpam") : t("bookingInbox.toastDeclined") });
+      }
     } catch (e: any) {
       toast({ title: t("bookingInbox.toastCouldNotUpdate"), description: describeError(e.message), variant: "destructive" });
     }

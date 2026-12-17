@@ -6,7 +6,7 @@ import { invalidatePrepaid } from "@/components/clients/PrepaidSessionsCard";
 import { PaymentMethodPicker } from "@/components/payments/PaymentMethodPicker";
 import { pmCopy } from "@/components/payments/paymentMethodsCopy";
 import { AddPaymentDialog } from "@/components/payments/AddPaymentDialog";
-import { completionRoute, meetingPaymentSummary, sessionPaymentView, meetingCardCopy, cancellationRule, cancelReasonLabel, effectiveNoticeHours, type CancelKind } from "@/lib/meetingCard";
+import { completionRoute, meetingPaymentSummary, sessionPaymentView, meetingCardCopy, cancellationRule, cancelReasonLabel, effectiveNoticeHours, type CancelKind, reminderSavePatch } from "@/lib/meetingCard";
 import { practiceClock } from "@/lib/calendarClock";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -58,6 +58,8 @@ import { SessionNotesDialog } from "@/components/SessionNotesDialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Checkbox } from "@/components/ui/checkbox";
 import { describeError } from "@/lib/errorMessages";
+import { requestEmail } from "@/lib/emailOutcome";
+import { emailFailureMessage } from "@/i18n/emailOutcomeText";
 
 interface SessionDetailSheetProps {
   appointment: any | null;
@@ -383,6 +385,7 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
 
       // Generate confirmation URL if needed
       let confirmationUrl: string | undefined;
+      let askedToConfirm = false;
       if (clientRequiresConfirmation && apt.confirmation_status !== "confirmed") {
         const { data: confirmation, error: confError } = await supabase
           .from("session_confirmations")
@@ -398,29 +401,37 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
           const appUrl = isPreview ? "https://solo-bizz-app.lovable.app" : origin;
           confirmationUrl = `${appUrl}/confirm-session?token=${confirmation.token}`;
         }
-        // Mark confirmation_status as pending
-        await updateAppointment.mutateAsync({ id: apt.id, confirmation_status: "pending" } as any);
+        askedToConfirm = true;
       }
 
-      const { error } = await supabase.functions.invoke("send-session-reminder-email", {
-        body: {
-          appointmentId: apt.id,
-          clientName: client.name,
-          specialistName,
-          sessionDate: scheduledDate.toLocaleDateString(emailLocale, {
-            weekday: "long", year: "numeric", month: "long", day: "numeric",
-          }),
-          sessionTime: scheduledDate.toLocaleTimeString(emailLocale, {
-            hour: "2-digit", minute: "2-digit",
-          }),
-          confirmationUrl,
-          language: lang,
-        },
+      // One key per click, so a repeated request cannot become a second message.
+      const result = await requestEmail("send-session-reminder-email", {
+        nonce: crypto.randomUUID(),
+        appointmentId: apt.id,
+        clientName: client.name,
+        specialistName,
+        sessionDate: scheduledDate.toLocaleDateString(emailLocale, {
+          weekday: "long", year: "numeric", month: "long", day: "numeric",
+        }),
+        sessionTime: scheduledDate.toLocaleTimeString(emailLocale, {
+          hour: "2-digit", minute: "2-digit",
+        }),
+        confirmationUrl,
+        language: lang,
       });
-      if (error) throw error;
-      // Update status to reminder_sent
-      await updateAppointment.mutateAsync({ id: apt.id, status: "reminder_sent" });
+      const patch = reminderSavePatch(result.ok, askedToConfirm);
+      if (result.ok === false || !patch) {
+        // Nothing is marked as sent or awaiting confirmation when the email did not go out.
+        toast({ title: t("confirmation.reminderFailed"), description: result.ok === false ? emailFailureMessage(lang, result.code, "retry") : undefined, variant: "destructive" });
+        return;
+      }
       toast({ title: t("confirmation.reminderSent") });
+      try {
+        await updateAppointment.mutateAsync({ id: apt.id, ...patch } as any);
+      } catch (e: any) {
+        // The reminder went out; only the meeting status could not be saved.
+        toast({ title: t("common.error"), description: describeError(e.message), variant: "destructive" });
+      }
     } catch (e: any) {
       toast({ title: t("confirmation.reminderFailed"), description: describeError(e.message), variant: "destructive" });
     } finally {

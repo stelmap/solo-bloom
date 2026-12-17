@@ -2,6 +2,7 @@ import { unallocatedDeposit } from "@/lib/clientExcelImport";
 import { useEffect, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { requestEmail, tallyEmails, type EmailOutcome } from "@/lib/emailOutcome";
 import { requireActiveSession } from "@/lib/sessionGuard";
 import { useAuth } from "@/contexts/AuthContext";
 import { calculateCapacity } from "@/lib/capacity";
@@ -1249,6 +1250,11 @@ export function useBulkCancelForDayOff() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ appointmentIds, reason }: { appointmentIds: string[]; reason: string }) => {
+      // Emails are attempted only after a meeting is cancelled; their outcome is
+      // counted and never undoes or repeats a cancellation. Clients who do not
+      // receive email notices are not counted at all.
+      const emails: Promise<EmailOutcome>[] = [];
+      let cancelled = 0;
       for (const id of appointmentIds) {
         // Fetch appointment details for the cancellation email
         const { data: apt } = await supabase
@@ -1265,6 +1271,7 @@ export function useBulkCancelForDayOff() {
           cancellation_reason: reason,
         } as any).eq("id", id);
         if (error) throw error;
+        cancelled++;
 
         // If this appointment is a group session, mark all participant
         // attendance as N/A so the cancelled session is excluded from stats.
@@ -1291,22 +1298,21 @@ export function useBulkCancelForDayOff() {
           }
           const localeMap: Record<string, string> = { en: 'en-US', fr: 'fr-FR', pl: 'pl-PL', uk: 'uk-UA' };
           const emailLocale = localeMap[userLang] || 'en-US';
-          supabase.functions.invoke("send-session-cancellation-email", {
-            body: {
-              appointmentId: id,
-              clientName: client.name,
-              sessionDate: scheduledDate.toLocaleDateString(emailLocale, {
-                weekday: "long", year: "numeric", month: "long", day: "numeric",
-              }),
-              sessionTime: scheduledDate.toLocaleTimeString(emailLocale, {
-                hour: "2-digit", minute: "2-digit",
-              }),
-              cancellationReason: reason,
-              language: userLang,
-            },
-          }).catch(err => console.error("Failed to send cancellation email", err));
+          emails.push(requestEmail("send-session-cancellation-email", {
+            appointmentId: id,
+            clientName: client.name,
+            sessionDate: scheduledDate.toLocaleDateString(emailLocale, {
+              weekday: "long", year: "numeric", month: "long", day: "numeric",
+            }),
+            sessionTime: scheduledDate.toLocaleTimeString(emailLocale, {
+              hour: "2-digit", minute: "2-digit",
+            }),
+            cancellationReason: reason,
+            language: userLang,
+          }));
         }
       }
+      return { cancelled, emails: tallyEmails(await Promise.all(emails)) };
     },
     onSuccess: () => {
       [...INVALIDATE_APPOINTMENTS, ...INVALIDATE_FINANCIAL].forEach(k => qc.invalidateQueries({ queryKey: [k] }));

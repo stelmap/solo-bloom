@@ -21,6 +21,8 @@ import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { groupsText, groupSignupUrl } from "@/i18n/groupsExtra";
 import { describeError } from "@/lib/errorMessages";
+import { requestEmail } from "@/lib/emailOutcome";
+import { emailFailureMessage, emailOutcomeText } from "@/i18n/emailOutcomeText";
 import { useGroups, useGroupRegistrations, useDecideRegistration, useTransferRegistrations, useUpdateGroup } from "@/hooks/useGroups";
 import { format } from "date-fns";
 
@@ -184,8 +186,9 @@ export function GroupRegistrationsCard({ group, onOpenForm }: { group: any; onOp
     else if (d === "reject") window.__lovableEvents?.track?.("project.group_application_rejected", {});
     else window.__lovableEvents?.track?.("project.group_application_waitlisted", { source: "manual" });
     if (notify) {
-      try { await supabase.functions.invoke("send-group-email", { body: { kind: "decision", registrationId: id, language: lang } }); }
-      catch (e: any) { toast({ title: describeError(e.message), variant: "destructive" }); }
+      // The decision is already saved; the email is reported separately and never repeats it.
+      const email = await requestEmail("send-group-email", { kind: "decision", registrationId: id, language: lang }, { countReply: true });
+      if (email.ok === false) toast({ title: emailOutcomeText(lang).decisionNoEmail, description: emailFailureMessage(lang, email.code, "manual"), variant: "destructive" });
     }
   };
 

@@ -23,6 +23,8 @@ import { SignedAgreementDocument, useSignedPdfLabels } from "@/components/Signed
 import { downloadSignedAgreementPdf, type SignedAgreementData } from "@/lib/signedAgreementPdf";
 import { Download, FileCheck2 } from "lucide-react";
 import { describeError } from "@/lib/errorMessages";
+import { requestEmail } from "@/lib/emailOutcome";
+import { emailFailureMessage } from "@/i18n/emailOutcomeText";
 
 
 type Template = {
@@ -82,7 +84,7 @@ const STATUS_STYLE: Record<string, string> = {
 
 export function ClientAgreementsCard({ clientId, clientEmail, clientName, maxItems }: { clientId: string; clientEmail: string | null; clientName: string; maxItems?: number }) {
   const { user } = useAuth();
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const [instances, setInstances] = useState<Instance[]>([]);
   const [templates, setTemplates] = useState<Array<Template & { activeVersion: ActiveVersion | null }>>([]);
   const [invitations, setInvitations] = useState<Record<string, Invitation | undefined>>({});
@@ -613,17 +615,18 @@ export function ClientAgreementsCard({ clientId, clientEmail, clientName, maxIte
                   (prof as any)?.business_name ||
                   (prof as any)?.full_name ||
                   t("agreements.link.defaultSpecialist");
-                const { error } = await supabase.functions.invoke("send-agreement-invitation-email", {
-                  body: {
-                    clientId,
-                    agreementUrl: linkDialog.url,
-                    clientName,
-                    specialistName,
-                    language: (prof as any)?.language || "en",
-                  },
+                const result = await requestEmail("send-agreement-invitation-email", {
+                  clientId,
+                  agreementUrl: linkDialog.url,
+                  clientName,
+                  specialistName,
+                  language: (prof as any)?.language || "en",
                 });
-                if (error) throw error;
-                toast({ title: t("agreements.link.emailSent") });
+                if (result.ok === false) {
+                  toast({ title: t("agreements.link.emailFailed"), description: emailFailureMessage(lang, result.code, "retry"), variant: "destructive" });
+                } else {
+                  toast({ title: t("agreements.link.emailSent") });
+                }
               } catch (e: any) {
                 toast({ title: t("agreements.link.emailFailed"), description: describeError(e?.message), variant: "destructive" });
               } finally {

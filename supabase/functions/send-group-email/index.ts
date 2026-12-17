@@ -1,6 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors'
 import { sendAppEmail } from '../_shared/transactional-email-templates/send-and-log.ts'
+import { handleDecision } from './decision.ts'
 
 const LANGS = ['uk', 'en', 'pl', 'de', 'fr', 'ru']
 const clean = (v: unknown, n: number) => typeof v === 'string' ? v.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim().slice(0, n) || undefined : undefined
@@ -19,18 +20,18 @@ Deno.serve(async (req) => {
     const language = LANGS.includes(body?.language) ? body.language : 'en'
 
     if (body?.kind === 'decision') {
-      // RLS: only the owner can read their registration.
-      const { data: r } = await sb.from('group_registrations')
-        .select('id, status, person_name, email, groups(name, participant_instructions)')
-        .eq('id', String(body.registrationId ?? '')).eq('user_id', u.user.id).maybeSingle()
-      if (!r) return json({ error: 'not_found' }, 404)
-      if (!['confirmed', 'rejected', 'waitlisted'].includes(r.status)) return json({ error: 'invalid_status' }, 400)
-      const g = (r as any).groups
-      const res = await sendAppEmail('group-message', r.email, {
-        idempotencyKey: `group-reg-${r.id}-${r.status}`,
-        templateData: { kind: r.status, language, name: r.person_name, groupName: g?.name, instructions: r.status === 'confirmed' ? g?.participant_instructions : undefined },
-      })
-      return json({ sent: res.sent ? 1 : 0 })
+      const out = await handleDecision({
+        log: (line) => console.warn(line),
+        // RLS: only the owner can read their registration.
+        getRegistration: async (id, userId) => {
+          const { data } = await sb.from('group_registrations')
+            .select('id, status, person_name, email, groups(name, participant_instructions)')
+            .eq('id', id).eq('user_id', userId).maybeSingle()
+          return (data as any) ?? null
+        },
+        send: (template, to, options) => sendAppEmail(template, to, options),
+      }, u.user.id, body, language)
+      return json(out.body, out.status)
     }
 
     if (body?.kind === 'message') {
@@ -51,13 +52,13 @@ Deno.serve(async (req) => {
             templateData: { kind: 'message', language, name: c.name, groupName: g.name, subject, message, link },
           })
           if (r.sent) sent++; else skipped++
-        } catch (e) { console.error('[send-group-email] member failed', (e as Error).message); skipped++ }
+        } catch (e) { console.error('[send-group-email] member failed', String((e as { code?: unknown })?.code ?? (e as Error)?.name ?? 'error').replace(/[^A-Za-z0-9_]/g, '').slice(0, 48)); skipped++ }
       }
       return json({ sent, skipped })
     }
     return json({ error: 'invalid_kind' }, 400)
   } catch (e) {
-    console.error('[send-group-email]', (e as Error).message)
+    console.error('[send-group-email] failed', String((e as Error)?.name ?? 'error').replace(/[^A-Za-z0-9_]/g, '').slice(0, 48))
     return json({ error: 'internal_error' }, 500)
   }
 })

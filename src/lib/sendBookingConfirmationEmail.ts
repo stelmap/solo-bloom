@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { BookingRequestRow } from "@/hooks/useBookingInbox";
+import { emailFailure, readEmailOutcome } from "@/lib/emailOutcome";
 
 interface SendArgs {
   req: BookingRequestRow;
@@ -24,42 +25,24 @@ export type ConfirmationEmailResult =
   | { ok: true }
   | { ok: false; code: ConfirmationEmailFailure; error: string };
 
-const SAFE = /^[a-z0-9_]{1,48}$/;
-const fail = (code: ConfirmationEmailFailure, detail?: unknown): ConfirmationEmailResult => {
-  const extra = typeof detail === "number" ? String(detail) : typeof detail === "string" && SAFE.test(detail) ? detail : "";
-  return { ok: false, code, error: extra ? `${code}:${extra}` : code };
-};
+const fail = (code: ConfirmationEmailFailure, detail?: unknown): ConfirmationEmailResult =>
+  emailFailure(code as any, detail) as ConfirmationEmailResult;
 
 /**
- * Turns the function reply into a result. Only an explicit `sent: true` counts
- * as sent: a skipped status, a suppressed recipient or an unreadable reply are
- * failures, and a non-2xx reply is read for its code rather than discarded.
+ * Turns the function reply into a result with the shared reader (only an
+ * explicit `sent: true` counts as sent), keeping this path's stored codes.
  */
 export async function readConfirmationOutcome(reply: { data?: any; error?: any }): Promise<ConfirmationEmailResult> {
-  const { data, error } = reply;
-  if (!error) {
-    if (data?.sent === true) return { ok: true };
-    if (data?.sent === false) return fail("suppressed", data.reason);
-    if (data?.skipped) return fail("skipped", data.skipped);
-    return fail("unexpected_response");
-  }
-  const res = error?.context;
-  if (!res || typeof res.status !== "number") return fail("network");
-  let body: any = null;
-  try {
-    body = typeof res.clone === "function" ? await res.clone().json() : await res.json();
-  } catch {
-    body = null;
-  }
-  const status: number = res.status;
-  const code = typeof body?.error === "string" ? body.error : "";
   // `too_old` is what the earlier server version answered to an owner whose
   // sign-in it could not verify.
-  if (status === 401 || code === "owner_auth_required" || code === "too_old") return fail("sign_in_required");
-  if (status === 403) return fail("not_owner");
-  if (status === 404) return fail("not_found");
-  if (code === "send_failed") return fail("provider_rejected", body?.code ?? body?.providerStatus);
-  return fail("server_error", status);
+  const r = await readEmailOutcome(reply, { authCodes: ["owner_auth_required", "too_old"] });
+  if (r.ok === true) return r;
+  const detail = r.error.includes(":") ? r.error.slice(r.error.indexOf(":") + 1) : undefined;
+  const numeric = detail && /^\d+$/.test(detail) ? Number(detail) : detail;
+  if (r.code === "not_allowed") return fail("not_owner");
+  if (r.code === "refused") return fail("server_error", numeric);
+  if (r.code === "no_recipient") return fail("skipped", "no_email");
+  return fail(r.code, numeric);
 }
 
 /**

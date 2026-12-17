@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { requestEmail, type EmailOutcome } from "@/lib/emailOutcome";
 import { useAuth } from "@/contexts/AuthContext";
 
 export type BookingRequestRow = {
@@ -100,12 +101,15 @@ export function useDeclineBookingRequest() {
         p_reason: reason,
       });
       if (error) throw error;
-      // Spam is never answered; a genuine decline tells the client to rebook.
-      if (reason === "cancelled_therapist") {
-        void supabase.functions
-          .invoke("send-booking-declined-email", { body: { requestId: vars.id, language: vars.language } })
-          .catch((e) => console.warn("booking-declined email failed", e));
-      }
+      // The decline is saved; show it before the email is attempted.
+      invalidate(qc);
+      // Spam is never answered (no email is due, so nothing is reported);
+      // a genuine decline tells the client to rebook. The decline is never
+      // repeated or undone because of the email.
+      const email: EmailOutcome | null = reason === "cancelled_therapist"
+        ? await requestEmail("send-booking-declined-email", { requestId: vars.id, language: vars.language })
+        : null;
+      return { email };
     },
     onSuccess: () => invalidate(qc),
   });

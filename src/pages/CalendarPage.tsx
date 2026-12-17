@@ -90,6 +90,7 @@ import { usePendingGroupApplications } from "@/hooks/useGroups";
 import { groupApplicationsPath, pendingApplicationRows, pendingApplicationsPath } from "@/lib/groupApplications";
 import { dashboardText } from "@/i18n/dashboardText";
 import { describeError } from "@/lib/errorMessages";
+import { cancellationEmailSummary } from "@/i18n/emailOutcomeText";
 import { isValidOptionalEmail } from "@/lib/validateEmail";
 
 const DAY_KEYS = ["day.mon", "day.tue", "day.wed", "day.thu", "day.fri", "day.sat", "day.sun"] as const;
@@ -1450,12 +1451,16 @@ export default function CalendarPage() {
     const dateStr = format(dayOffConfirm.date, "yyyy-MM-dd");
     const reason = t("dayOff.cancelReason");
     try {
-      await bulkCancel.mutateAsync({
+      const done = await bulkCancel.mutateAsync({
         appointmentIds: dayOffConfirm.affectedApts.map((a: any) => a.id),
         reason,
       });
       await createDayOff.mutateAsync({ date: dateStr, type: "day_off", is_non_working: true });
-      toast({ title: t("toast.sessionsCancelled", { count: dayOffConfirm.affectedApts.length.toString() }) });
+      toast({
+        title: t("toast.sessionsCancelled", { count: done.cancelled.toString() }),
+        description: cancellationEmailSummary(lang, done.emails),
+        variant: done.emails.failed > 0 ? "destructive" : undefined,
+      });
       setDayOffConfirm(null);
     } catch (e: any) {
       toast({ title: t("common.error"), description: describeError(e.message), variant: "destructive" });

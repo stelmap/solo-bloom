@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 import { confirmationEmailReason, sendBookingConfirmationEmail, type ConfirmationEmailResult } from "@/lib/sendBookingConfirmationEmail";
 import { describeError } from "@/lib/errorMessages";
 import { useLanguage } from "@/i18n/LanguageContext";
+import { emailFailureMessage, emailOutcomeText } from "@/i18n/emailOutcomeText";
 import { formatWallClock } from "@/lib/timeFormat";
 
 
@@ -125,8 +126,12 @@ export function BookingInboxPanel({ className }: { className?: string }) {
 
   async function handleDecline(req: BookingRequestRow) {
     try {
-      await decline.mutateAsync({ id: req.id, reason: "cancelled_therapist", language: lang });
-      toast({ title: t("bookingInbox.toastDeclined") });
+      const { email } = await decline.mutateAsync({ id: req.id, reason: "cancelled_therapist", language: lang });
+      if (email && email.ok === false) {
+        toast({ title: emailOutcomeText(lang).declinedNoEmail, description: emailFailureMessage(lang, email.code, "manual"), variant: "destructive" });
+      } else {
+        toast({ title: t("bookingInbox.toastDeclined") });
+      }
     } catch (e: any) {
       toast({ title: t("bookingInbox.toastCouldNotUpdate"), description: describeError(e.message), variant: "destructive" });
     }

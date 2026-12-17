@@ -682,3 +682,13 @@ const B: Record<string, typeof EN_B> = {
 };
 export type MeetingCardCopy = BaseCopy & typeof EN_B;
 export const meetingCardCopy = (lang: string): MeetingCardCopy => ({ ...(C[lang] ?? EN), ...(B[lang] ?? EN_B) });
+
+/**
+ * Reminder bookkeeping. A meeting is marked as reminded, and its client as
+ * asked to confirm, only when the email service accepted the reminder; a
+ * skipped, suppressed, refused or failed send changes nothing on the meeting.
+ */
+export function reminderSavePatch(sent: boolean, askedToConfirm: boolean): { status: "reminder_sent"; confirmation_status?: "pending" } | null {
+  if (sent !== true) return null;
+  return askedToConfirm ? { status: "reminder_sent", confirmation_status: "pending" } : { status: "reminder_sent" };
+}
