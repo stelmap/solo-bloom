@@ -9,6 +9,7 @@ import { practiceClock, calendarDate } from "@/lib/calendarClock";
 import { fetchAllPages } from "@/lib/fetchAllPages";
 import { ensureGroupSession, withCanonicalGroup } from "@/lib/groupSessionSync";
 import { track } from "@/lib/analytics";
+import { generateRecurringAppointments, convertAppointmentToSeries, type SeriesRuleInput } from "@/lib/recurringSeries";
 import { growthSignal } from "@/lib/growthSignals";
 import { getDemoActionMessage, useDemoMode, useDemoWriteGuard, useFreeStarterMode, FREE_STARTER_CLIENT_LIMIT } from "@/hooks/useDemoWorkspace";
 import { claimPaymentSlot, incomeDedupeKey } from "@/lib/incomeDedupe";
@@ -2670,6 +2671,21 @@ export function useCreateRecurringRule() {
   });
 }
 
+/** Turns an existing one-off meeting into the first meeting of a new series (Edit form). */
+export function useConvertAppointmentToSeries() {
+  const qc = useQueryClient();
+  const { user } = useAuth();
+  const { isDemoMode } = useDemoMode();
+  return useMutation({
+    mutationFn: async ({ appointmentId, rule }: { appointmentId: string; rule: Omit<SeriesRuleInput, "notes"> }) =>
+      convertAppointmentToSeries(supabase, {
+        appointmentId, userId: user!.id, rule,
+        decorate: (row) => attachDemoFlag(row, isDemoMode),
+      }),
+    onSettled: () => { [...INVALIDATE_APPOINTMENTS, ...INVALIDATE_FINANCIAL, "recurring-rules", "recurring-rule"].forEach(k => qc.invalidateQueries({ queryKey: [k] })); },
+  });
+}
+
 export function useEditRecurringAppointments() {
   const qc = useQueryClient();
   const { user } = useAuth();
@@ -2900,48 +2916,6 @@ export function useDeleteRecurringAppointments() {
     },
     onSuccess: () => { [...INVALIDATE_APPOINTMENTS, ...INVALIDATE_FINANCIAL, "recurring-rules"].forEach(k => qc.invalidateQueries({ queryKey: [k] })); },
   });
-}
-
-function generateRecurringAppointments(rule: any, userId: string, maxWeeks = 12) {
-  const appointments: any[] = [];
-  // Parse start_date as UTC to avoid timezone shifts
-  const [sy, sm, sd] = (rule.start_date as string).split("-").map(Number);
-  const startDate = new Date(Date.UTC(sy, sm - 1, sd));
-  const endDate = rule.end_date
-    ? (() => { const [ey, em, ed] = (rule.end_date as string).split("-").map(Number); return new Date(Date.UTC(ey, em - 1, ed)); })()
-    : null;
-  const maxDate = endDate || new Date(Date.UTC(sy, 11, 31)); // default: end of current year
-  const daysOfWeek: number[] = rule.days_of_week || [1];
-
-  let currentWeekStart = new Date(startDate);
-  const dayOfWeek = currentWeekStart.getUTCDay();
-  const mondayOffset = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
-  currentWeekStart.setUTCDate(currentWeekStart.getUTCDate() + mondayOffset);
-
-  const [h, m] = (rule.time || "09:00").split(":").map(Number);
-
-  while (currentWeekStart <= maxDate) {
-    for (const dow of daysOfWeek) {
-      const aptDate = new Date(currentWeekStart);
-      aptDate.setUTCDate(aptDate.getUTCDate() + (dow - 1));
-      if (aptDate < startDate || aptDate > maxDate) continue;
-
-      aptDate.setUTCHours(h, m, 0, 0);
-
-      appointments.push({
-        user_id: userId,
-        client_id: rule.client_id,
-        service_id: rule.service_id,
-        scheduled_at: aptDate.toISOString(),
-        duration_minutes: rule.duration_minutes,
-        price: rule.price,
-        notes: rule.notes || null,
-        recurring_rule_id: rule.id,
-      });
-    }
-    currentWeekStart.setUTCDate(currentWeekStart.getUTCDate() + (rule.interval_weeks || 1) * 7);
-  }
-  return appointments;
 }
 
 // Dashboard stats

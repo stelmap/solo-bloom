@@ -75,6 +75,7 @@ import { cn } from "@/lib/utils";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { ToastAction } from "@/components/ui/toast";
 import { UnavailableTimeBlock } from "@/components/calendar/UnavailableTimeBlock";
+import { RepeatControl } from "@/components/calendar/RepeatControl";
 import { RecurringBlockScopeDialog } from "@/components/calendar/RecurringBlockScopeDialog";
 import { isRecurringBlock, plannedSeriesChange, type SeriesBlock, type SeriesScope } from "@/lib/blockedTimeSeries";
 import { useCurrency } from "@/hooks/useCurrency";
@@ -126,7 +127,7 @@ const NEW_COPY: Record<LangKey, {
   notesPlaceholder: string; notesGroupPlaceholder: string;
   ctaIndividual: string; ctaGroup: string;
   summaryWillCreate: string; summaryWillCreateGroup: string;
-  doesNotRepeat: string; repeatHint: string; repeatUntil: string; repeatLabel: string;
+  
 }> = {
 en: {
     noClientsYet: "No clients yet. Add your first client to create a session.",
@@ -157,7 +158,7 @@ en: {
     ctaBlocked: "Save blocked time", blockedHint: "Choose a date and a time range to block.",
     blockedSummary: "Will block:", blockedCreated: "Blocked time saved",
     timeAvailableAgain: "Time is available again", blockDeleted: "Blocked time deleted", undo: "Undo",
-    doesNotRepeat: "Does not repeat", repeatHint: "Leave empty to repeat without an end date.", repeatUntil: "Repeat until", repeatLabel: "Repeat appointment",
+    
   },
   uk: {
     noClientsYet: "Ще немає клієнтів. Додайте першого клієнта, щоб створити сесію.",
@@ -188,7 +189,7 @@ en: {
     ctaBlocked: "Зберегти недоступний час", blockedHint: "Оберіть дату та проміжок часу для блокування.",
     blockedSummary: "Буде заблоковано:", blockedCreated: "Недоступний час збережено",
     timeAvailableAgain: "Час знову доступний", blockDeleted: "Блок видалено", undo: "Скасувати",
-    doesNotRepeat: "Не повторюється", repeatHint: "Залиште порожнім, щоб повторювати без дати завершення.", repeatUntil: "Повторювати до", repeatLabel: "Повторювати сесію",
+    
   },
   ru: {
     noClientsYet: "Пока нет клиентов. Добавьте первого клиента, чтобы создать сессию.",
@@ -219,7 +220,7 @@ en: {
     ctaBlocked: "Сохранить недоступное время", blockedHint: "Выберите дату и промежуток времени для блокировки.",
     blockedSummary: "Будет заблокировано:", blockedCreated: "Недоступное время сохранено",
     timeAvailableAgain: "Время снова доступно", blockDeleted: "Блок удалён", undo: "Отменить",
-    doesNotRepeat: "Не повторяется", repeatHint: "Оставьте пустым, чтобы повторять без даты окончания.", repeatUntil: "Повторять до", repeatLabel: "Повторять сессию",
+    
   },
   fr: {
     noClientsYet: "Aucun client. Ajoutez votre premier client pour créer une séance.",
@@ -250,7 +251,7 @@ en: {
     ctaBlocked: "Enregistrer la période bloquée", blockedHint: "Choisissez une date et une plage horaire à bloquer.",
     blockedSummary: "Sera bloqué :", blockedCreated: "Période bloquée enregistrée",
     timeAvailableAgain: "La période est de nouveau disponible", blockDeleted: "Blocage supprimé", undo: "Annuler",
-    doesNotRepeat: "Ne se répète pas", repeatHint: "Laissez vide pour répéter sans date de fin.", repeatUntil: "Répéter jusqu'au", repeatLabel: "Répéter le rendez-vous",
+    
   },
   pl: {
     noClientsYet: "Brak klientów. Dodaj pierwszego klienta, aby utworzyć sesję.",
@@ -281,7 +282,7 @@ en: {
     ctaBlocked: "Zapisz zablokowany czas", blockedHint: "Wybierz datę i zakres godzin do zablokowania.",
     blockedSummary: "Zostanie zablokowane:", blockedCreated: "Zablokowany czas zapisany",
     timeAvailableAgain: "Czas jest znów dostępny", blockDeleted: "Blokada usunięta", undo: "Cofnij",
-    doesNotRepeat: "Nie powtarza się", repeatHint: "Pozostaw puste, aby powtarzać bez daty zakończenia.", repeatUntil: "Powtarzaj do", repeatLabel: "Powtarzaj wizytę",
+    
   },
   de: {
     noClientsYet: "Noch keine Kunden. Fügen Sie Ihren ersten Kunden hinzu, um einen Termin zu erstellen.",
@@ -312,7 +313,7 @@ en: {
     ctaBlocked: "Blockierte Zeit speichern", blockedHint: "Wählen Sie ein Datum und einen Zeitraum zum Blockieren.",
     blockedSummary: "Wird blockiert:", blockedCreated: "Blockierte Zeit gespeichert",
     timeAvailableAgain: "Zeit ist wieder verfügbar", blockDeleted: "Blockierte Zeit gelöscht", undo: "Rückgängig",
-    doesNotRepeat: "Wiederholt sich nicht", repeatHint: "Leer lassen, um ohne Enddatum zu wiederholen.", repeatUntil: "Wiederholen bis", repeatLabel: "Termin wiederholen",
+    
   },
 };
 
@@ -2389,78 +2390,12 @@ export default function CalendarPage() {
 
 
                   {/* Repeat — compact single row */}
-                  <div className="border-t border-border pt-2 space-y-2">
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={isRecurring}
-                      aria-label={L.repeatLabel}
-                      onClick={() => setIsRecurring(v => !v)}
-                      className="w-full flex items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xl"
-                    >
-                      <span className="font-semibold text-sm text-foreground">{L.repeatLabel}</span>
-                      <span className="ml-auto text-xs text-muted-foreground truncate">
-                        {isRecurring ? (() => {
-                          const freqLabel = recurInterval === 1 ? t("recurring.weekly")
-                            : recurInterval === 2 ? t("recurring.biweekly")
-                            : t("recurring.custom", { n: String(recurInterval) });
-                          const dayLabels = recurDays.map(d => t(DAY_KEYS[d - 1] as any)).join(", ");
-                          return `${freqLabel}${dayLabels ? ` · ${dayLabels}` : ""}`;
-                        })() : L.doesNotRepeat}
-                      </span>
-                      <span aria-hidden="true" className={cn(
-                        "relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors",
-                        isRecurring ? "bg-primary" : "bg-muted-foreground/30"
-                      )}>
-                        <span className={cn(
-                          "inline-block h-4 w-4 rounded-full bg-background shadow transition-transform mt-0.5",
-                          isRecurring ? "translate-x-[18px]" : "translate-x-0.5"
-                        )} />
-                      </span>
-                    </button>
-                    {isRecurring && (
-                      <div className="rounded-xl bg-muted/40 border border-border p-3 space-y-3">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <div className="space-y-1 min-w-0">
-                            <Label className="block text-xs font-medium text-muted-foreground truncate">{t("recurring.intervalWeeks")}</Label>
-                            <Select value={recurInterval.toString()} onValueChange={v => setRecurInterval(parseInt(v))}>
-                              <SelectTrigger className="rounded-xl bg-background h-10 w-full min-w-0"><SelectValue /></SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="1">{t("recurring.weekly")}</SelectItem>
-                                <SelectItem value="2">{t("recurring.biweekly")}</SelectItem>
-                                <SelectItem value="3">{t("recurring.custom", { n: "3" })}</SelectItem>
-                                <SelectItem value="4">{t("recurring.custom", { n: "4" })}</SelectItem>
-                              </SelectContent>
-                            </Select>
-                          </div>
-                          <div className="space-y-1 min-w-0">
-                            <Label className="block text-xs font-medium text-muted-foreground truncate">{L.repeatUntil}</Label>
-                            <DatePicker date={recurEndDate} onDateChange={setRecurEndDate} placeholder={t("recurring.ongoing")} className="space-y-0" />
-                          </div>
-                        </div>
-                        <div className="space-y-1.5 min-w-0">
-                          <Label id="recur-days-label" className="block text-xs font-medium text-muted-foreground truncate">{t("recurring.daysOfWeek")}</Label>
-                          <div role="group" aria-labelledby="recur-days-label" className="flex flex-wrap gap-1.5">
-                            {DAY_KEYS.map((key, i) => {
-                              const active = recurDays.includes(i + 1);
-                              const dayName = t(key as any);
-                              return (
-                                <button key={i} type="button" onClick={() => toggleRecurDay(i + 1)}
-                                  aria-pressed={active}
-                                  aria-label={dayName}
-                                  className={cn("h-9 min-w-[42px] px-2 rounded-lg text-xs font-medium leading-none transition-colors border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                                    active ? "bg-primary-soft text-primary border-primary-border" : "bg-background border-border text-foreground hover:border-muted-foreground/60"
-                                  )}>
-                                  {dayName.slice(0, 3)}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                        <p className="text-[11px] text-muted-foreground leading-snug">{L.repeatHint}</p>
-                      </div>
-                    )}
-                  </div>
+                  <RepeatControl
+                    on={isRecurring} onToggle={() => setIsRecurring(v => !v)}
+                    interval={recurInterval} onInterval={setRecurInterval}
+                    days={recurDays} onToggleDay={toggleRecurDay}
+                    endDate={recurEndDate} onEndDate={setRecurEndDate}
+                  />
 
 
                   {(() => {

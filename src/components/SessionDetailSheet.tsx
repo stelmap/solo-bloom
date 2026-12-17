@@ -34,12 +34,14 @@ import {
 
 import { cn } from "@/lib/utils";
 import { useLanguage } from "@/i18n/LanguageContext";
+import { RepeatControl } from "@/components/calendar/RepeatControl";
+import { repeatDayOf } from "@/lib/recurringSeries";
 import { useCurrency } from "@/hooks/useCurrency";
 import { useToast } from "@/hooks/use-toast";
 import {
   useUpdateAppointment, useDeleteAppointment, useCompleteAppointment,
   useCancelAppointment, useClients, useServices,
-  useDeleteRecurringAppointments, useEditRecurringAppointments,
+  useDeleteRecurringAppointments, useEditRecurringAppointments, useConvertAppointmentToSeries,
   useProfile, useCreatePriceChange, useReopenAppointment,
   useClientCreditBalance, useCompleteFromPrepayment, useClientDebt, useAppointmentAllocations,
   useCompleteFlexiblePrice,
@@ -89,6 +91,7 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
   const cancelAppointment = useCancelAppointment();
   const deleteRecurring = useDeleteRecurringAppointments();
   const editRecurring = useEditRecurringAppointments();
+  const convertToSeries = useConvertAppointmentToSeries();
   const reopenAppointment = useReopenAppointment();
   const completeFlexible = useCompleteFlexiblePrice();
   const [flexDialogOpen, setFlexDialogOpen] = useState(false);
@@ -186,6 +189,13 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
   const [notesOpen, setNotesOpen] = useState(false);
   const [feeRecord, setFeeRecord] = useState(false);
   const completeLock = useRef(false);
+  // Edit form: turning this one-off meeting into a repeating one (off until switched on).
+  const [repeatOn, setRepeatOn] = useState(false);
+  const [repeatInterval, setRepeatInterval] = useState(1);
+  const [repeatDays, setRepeatDays] = useState<number[]>([1]);
+  const [repeatEnd, setRepeatEnd] = useState("");
+  const editSaveLock = useRef(false);
+  useEffect(() => { setRepeatOn(false); }, [apt?.id]);
   useEffect(() => { setDetailsOpen(false); setNotesOpen(false); }, [apt?.id]);
   const [sendingReminder, setSendingReminder] = useState(false);
   const [notesDialogOpen, setNotesDialogOpen] = useState(false);
@@ -452,6 +462,9 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
       days_of_week, interval_weeks,
       price_override_reason: (apt as any).price_override_reason || "",
     });
+    // Same defaults as Create: off, weekly, the meeting's own weekday, no end date.
+    setRepeatOn(false); setRepeatInterval(1); setRepeatEnd("");
+    setRepeatDays([repeatDayOf(`${yyyy}-${mm}-${dd}`)]);
     setMode("edit");
   };
 
@@ -464,7 +477,51 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
       setRecurEditScopeOpen(true);
       return;
     }
+    const canRepeat = !apt.group_session_id && (apt.status === "scheduled" || apt.status === "confirmed" || apt.status === "reminder_sent");
+    if (repeatOn && canRepeat) {
+      if (editSaveLock.current) return;
+      editSaveLock.current = true;
+      try {
+        // Other edits are saved the usual way first; an untouched form writes nothing to the meeting.
+        const untouched = editForm.client_id === apt.client_id && editForm.service_id === apt.service_id
+          && new Date(`${editForm.date}T${editForm.time}:00Z`).getTime() === new Date(apt.scheduled_at).getTime()
+          && Number(editForm.duration_minutes) === Number(apt.duration_minutes)
+          && editForm.price === Number(apt.price) && (editForm.notes || "") === (apt.notes || "");
+        if (!untouched) await saveSingleEdit();
+        const result = await convertToSeries.mutateAsync({
+          appointmentId: apt.id,
+          rule: {
+            client_id: editForm.client_id, service_id: editForm.service_id,
+            time: editForm.time, duration_minutes: Number(editForm.duration_minutes),
+            price: editForm.price,
+            recurrence_type: "weekly", interval_weeks: repeatInterval,
+            days_of_week: repeatDays.length > 0 ? repeatDays : [repeatDayOf(editForm.date)],
+            start_date: editForm.date, end_date: repeatEnd || undefined,
+          },
+        });
+        setRepeatOn(false);
+        setMode("view");
+        if (result.alreadySeries) toast({ title: t("toast.appointmentUpdated") });
+        else toast({ title: t("recurring.seriesCreated"), description: t("recurring.seriesCreatedDesc", { count: result.count }) });
+      } catch (e: any) {
+        toast({ title: t("common.error"), description: describeError(e.message), variant: "destructive" });
+      } finally {
+        editSaveLock.current = false;
+      }
+      return;
+    }
     try {
+      await saveSingleEdit();
+      setMode("view");
+      toast({ title: t("toast.appointmentUpdated") });
+    } catch (e: any) {
+      toast({ title: t("common.error"), description: describeError(e.message), variant: "destructive" });
+    }
+  };
+
+  /** The ordinary edit of one meeting (unchanged): fields, then the price-change record. */
+  const saveSingleEdit = async () => {
+    {
       const service = services.find(s => s.id === editForm.service_id);
       const priceChanged = editForm.price !== Number(apt.price);
       const overrideReason = priceChanged ? editForm.price_override_reason : (apt as any).price_override_reason;
@@ -487,11 +544,6 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
           change_type: "session_override",
         });
       }
-
-      setMode("view");
-      toast({ title: t("toast.appointmentUpdated") });
-    } catch (e: any) {
-      toast({ title: t("common.error"), description: describeError(e.message), variant: "destructive" });
     }
   };
 
@@ -1600,9 +1652,20 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
                   </div>
                 </>
               )}
+              {!apt.recurring_rule_id && !isGroupSession && isActive && (
+                <div data-testid="edit-repeat">
+                  <RepeatControl
+                    on={repeatOn} onToggle={() => setRepeatOn(v => !v)}
+                    interval={repeatInterval} onInterval={setRepeatInterval}
+                    days={repeatDays}
+                    onToggleDay={d => setRepeatDays(prev => prev.includes(d) ? prev.filter(x => x !== d) : [...prev, d].sort())}
+                    endDate={repeatEnd} onEndDate={setRepeatEnd}
+                  />
+                </div>
+              )}
               <div className="flex gap-2">
-                <Button onClick={handleSaveEdit} className="flex-1" disabled={updateAppointment.isPending}>
-                  {updateAppointment.isPending ? t("calendar.saving") : t("calendar.saveChanges")}
+                <Button onClick={handleSaveEdit} className="flex-1" disabled={updateAppointment.isPending || convertToSeries.isPending}>
+                  {(updateAppointment.isPending || convertToSeries.isPending) ? t("calendar.saving") : t("calendar.saveChanges")}
                 </Button>
                 <Button variant="outline" onClick={() => setMode("view")}><X className="h-4 w-4" /></Button>
               </div>
