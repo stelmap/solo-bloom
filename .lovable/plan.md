@@ -17,7 +17,7 @@ Status: plan only. Read-only inspection; nothing edited, migrated or deployed; n
 | Documents | `agreement_invitations.email_bound` typed by owner (`ClientAgreementsCard.tsx` 420); acceptances store `typed_name`; revisions immutable (trigger); document buckets private, owner-folder policies | Signer identity/role not stored |
 | Public booking | `public_create_booking_base` links a request to an existing client when email **or phone** matches; `decide_group_registration` matches by email, else creates a client | A parent's email shared by siblings picks one child arbitrarily |
 | Dashboard | `useNeedsAttention.ts` builds seven keyed rows (pending … noNext, lost), shared by Dashboard and Calendar | One new key fits |
-| Search | `ClientPicker.tsx` l. 71: name/email/phone, in the browser | Guardian names not searchable |
+| Search | `ClientPicker.tsx` l. 71: name/email/phone | Guardian names not searchable |
 | Delete / export | Client delete cascades to meetings, notes, agreements; income and invoices stay with client_id null. `gdpr-export` and `admin_delete_user_and_data` use fixed table lists | Add new tables to both |
 | Plan limit | `enforce_free_starter_client_limit` counts `clients` rows | Guardians must not be client rows |
 | Feature switch | PostHog flags and constants in `featureVisibility.ts`; none per account | Use a constant, off by default |
@@ -84,10 +84,10 @@ Rollout: Preview behind the switch; each migration approved before applying (one
 1. Child's own email/phone allowed alongside guardians? [yes, optional]
 2. Reminder with several authorised recipients: all or primary only? [all flagged recipients of that meeting, one message each]
 3. Parent-only meeting title [child name + "Зустріч з батьками"; guardian names only in the card].
-4. Parent meeting price [normal service price, editable, zero allowed].
+4. Parent meeting price [service price, editable, zero allowed].
 5. Cadence unit [weeks].
 6. Does a joint meeting count toward cadence? [off by default, per child]
 7. Becoming adult: [manual; guardian message and representative rights off, links kept as history, payer only if re-confirmed].
-8. Languages [all six].
+8. Languages [six].
 9. Public booking for a child in MVP? [no; owner links in the inbox].
 10. Invoice addressed to payer with child named as service recipient? [yes, optional line].
