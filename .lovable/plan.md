@@ -21,25 +21,17 @@ Status: plan only. Read-only inspection of code, schema, policies and functions.
 | Delete / export | Client delete cascades to meetings, notes, agreements; income and invoices keep rows with client_id set null. `gdpr-export` uses a fixed table list; `admin_delete_user_and_data` likewise | New tables must be added to both |
 | Plan limit | `enforce_free_starter_client_limit` counts `clients` rows | Guardians must not be client rows |
 | Feature switch | Only PostHog flags (`useFeatureFlag`) and constants in `featureVisibility.ts`; no per-account switch | Use a constant, off by default |
-| Languages | Six dictionaries (uk, en, ru, pl, fr, de) | Request names four; saved rule says six |
+| Languages | Six dictionaries | Request names four; saved rule says six |
 
 Not verified: live row counts, the Telegram path in detail, whether the published functions match the repository (MAIL-01/02 changes and eight functions are still undeployed; BOOK-DUR-01 and CAL-UX-04 SQL unapplied).
 
-## Gaps and risks
-
-| ID | Gap | Main risk |
-|---|---|---|
-| 01 | No child flag/DOB | Low; additive |
-| 02 | No guardians | Role flags inferred from relationship; cross-account link |
-| 03 | No participant type; series regenerate | Losing guardian choice on series edit; history rewrite |
-| 04 | Titles use client name only | Leaking guardian name outside the app |
-| 05 | No payer | Altering issued invoices; breaking prepayment/refund maths |
-| 06 | Single recipient = client email | Wrong recipient, duplicates, sibling mix-up — highest risk |
-| 07–08 | No cadence, no alert | Counting booked/paid instead of completed |
-| 09 | No signer role | Presuming legal authority |
-| 10 | — | Silent merge of two people with one email |
-| 11 | Counts by client and meeting | Double counting joint meetings |
-| 12 | — | Guardian keeps receiving messages after adulthood |
+## Main risks by item
+- 01 low, additive. 02 roles inferred from relationship; cross-account link.
+- 03 series edit loses guardian choice or rewrites history. 04 guardian name leaking outside the app.
+- 05 altering issued invoices; breaking prepayment/refund maths.
+- 06 wrong recipient, duplicates, sibling mix-up — highest risk.
+- 07–08 counting booked or paid instead of completed. 09 presuming legal authority.
+- 10 silent merge of two people with one email. 11 double counting joint meetings. 12 guardian still messaged after adulthood.
 
 ## Proposed data model (all additive; existing rows become adult, client-only)
 
@@ -69,7 +61,7 @@ Not verified: live row counts, the Telegram path in detail, whether the publishe
 | 9 | Analytics breakdown, become-adult action, export/delete coverage (11, 12) | `finUxAdapter`, `growthFacts`, `gdpr-export`, `admin_delete_user_and_data`, assistant tools | 3 | 8–14 |
 | 10 | Public booking "booking for a child" (optional) | `PublicBookingPage`, booking RPC list+submit, inbox | 2, 6 | 8–16 |
 
-Totals: MVP (WP 0–5) about 62–102 credits; everything about 118–200. Basis: recorded costs of earlier work here — CAL-BREAK-01 7.8, LANG-01 14.9, MAIL-02 22.6, FIN-UX-01 33.5, GCAL-01 28.6 for its main step. These are my estimates, not measurements; uncertainty roughly ±40%, highest for WP 3, 6, 7. Recorded for this discovery request so far: 1.00 (not final). Last balance seen: about 230 credits. Human effort (rough, one developer): MVP 10–16 days, all 25–40.
+Totals: MVP (WP 0–5) about 62–102 credits; everything about 118–200. Basis: recorded costs here — CAL-BREAK-01 7.8, LANG-01 14.9, MAIL-02 22.6, FIN-UX-01 33.5. These are my estimates, not measurements; uncertainty roughly ±40%, highest for WP 3, 6, 7. Recorded for this discovery request so far: 1.00 (not final). Last balance seen: about 230 credits. Human effort (rough, one developer): MVP 10–16 days, all 25–40.
 
 ## Phases
 1. MVP (WP 0–5): child, guardians, meeting subtype, display, cadence alert. No external message changes — reminders keep today's behaviour.
