@@ -1,6 +1,6 @@
 # CHILD — Child & Guardian Management: discovery and plan
 
-Status: plan only. Read-only inspection of code, schema, policies and functions. Nothing edited, migrated, deployed or written; no client rows read.
+Status: plan only. Read-only inspection; nothing edited, migrated or deployed; no client rows read.
 
 ## As-is (verified today)
 
@@ -64,11 +64,11 @@ Not verified: live row counts, the Telegram path in detail, whether live functio
 Totals: MVP (WP 0–5) about 62–102 credits; everything about 118–200. Basis: recorded costs here — CAL-BREAK-01 7.8, LANG-01 14.9, MAIL-02 22.6, FIN-UX-01 33.5. These are my estimates, not measurements; uncertainty roughly ±40%, highest for WP 3, 6, 7. Recorded for this discovery request so far: 1.00 (not final). Last balance seen: about 230 credits. Human effort (rough, one developer): MVP 10–16 days, all 25–40.
 
 ## Phases
-1. MVP (WP 0–5): child, guardians, meeting subtype, display, cadence alert. No external message changes — reminders keep today's behaviour.
+1. MVP (WP 0–5): child, guardians, meeting subtype, display, cadence alert; messages unchanged.
 2. Messages and documents (WP 6, 8).
 3. Money (WP 7), then WP 9, optional WP 10.
 
-Rollout: built in Preview behind the switch; each migration shown for approval before it is applied (one backend serves Preview and the published app, so even additive SQL is a live change); functions deployed only on explicit go.
+Rollout: Preview behind the switch; each migration approved before applying (one backend serves Preview and the published app, so additive SQL is still a live change); functions deployed only on explicit go.
 
 ## Acceptance and manual regression (synthetic data)
 - Two accounts: B cannot read, link or pick A's guardians (direct call refused).
@@ -76,7 +76,7 @@ Rollout: built in Preview behind the switch; each migration shown for approval b
 - Separated parents: only the chosen parent is on the meeting and gets its messages.
 - Parent meeting booked, paid, cancelled / no-show: cadence date unchanged; completed: date moves; joint counts only when configured; one alert per child; archived child shows none.
 - Series: edit one occurrence vs whole series keeps guardian selection and meeting IDs' payments.
-- Cancellation with and without fee; prepayment, partial payment, refund totals identical to before.
+- Cancellation with/without fee; prepayment, partial payment, refund totals as before.
 - Adult client: forms, calendar, payments, invoices, reminders identical with the switch on and off.
 - Public booking and group registration unchanged for adults; Google event has no name or subtype.
 
@@ -87,7 +87,7 @@ Rollout: built in Preview behind the switch; each migration shown for approval b
 4. Parent meeting price [normal service price, editable, zero allowed].
 5. Cadence unit [weeks, 1–52].
 6. Does a joint meeting count toward cadence? [off by default, per child]
-7. Becoming adult: [manual button; all guardian message and representative rights switched off, links kept as history; payer kept only if re-confirmed].
+7. Becoming adult: [manual; guardian message and representative rights off, links kept as history, payer only if re-confirmed].
 8. Languages [all six].
-9. Public booking for a child in MVP? [no; match never auto-links to a guardian, owner links in the inbox].
+9. Public booking for a child in MVP? [no; owner links in the inbox].
 10. Invoice addressed to payer with child named as service recipient? [yes, optional line].
