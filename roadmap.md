@@ -1,5 +1,10 @@
 # Roadmap
 
+## CHILD Child & Guardian Management — plan approved 21 December 2026 (nothing built or applied)
+- [x] WP 0: discovery, plan and estimates in docs/children/CHILD-00-discovery-and-plan.md; MVP database change and rollback prepared in docs/children/ (not applied).
+- [ ] WP 1–5 (MVP: child flag, guardians, meeting subtype, display, parent-meeting alert): waits on owner's go to apply the database change (it reaches the live database) and on the ten decisions (defaults listed in the plan).
+- [ ] WP 6–10 (messages, documents, payer/invoice, analytics, adult transition, public booking): later phases, each on separate approval.
+
 ## CAL-UX-04 calendar blockers — 16 December 2026 (preview only, no live migrations)
 - [x] Three separately reviewable packages in docs/calendar/CAL-UX-04/ (colour, cancellation notice, cancellation-fee status) with SQL, rollback, impact, acceptance tests; PAY-01 receipt dependency reviewed in its README. Nothing applied.
 - [x] Card: supervision participation in Attendance; notice hours read through one tested resolver. Pair meetings and group supervision checked with synthetic records (10 browser checks).
