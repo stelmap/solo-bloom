@@ -61,7 +61,7 @@ Not verified: live row counts, the Telegram path in detail, whether live functio
 | 9 | Analytics breakdown, become-adult action, export/delete coverage (11, 12) | `finUxAdapter`, `growthFacts`, `gdpr-export`, `admin_delete_user_and_data`, assistant tools | 3 | 8–14 |
 | 10 | Public booking "booking for a child" (optional) | `PublicBookingPage`, booking RPC list+submit, inbox | 2, 6 | 8–16 |
 
-Totals: MVP (WP 0–5) about 62–102 credits; everything about 118–200. Basis: recorded costs here — CAL-BREAK-01 7.8, LANG-01 14.9, MAIL-02 22.6, FIN-UX-01 33.5. These are my estimates, not measurements; uncertainty roughly ±40%, highest for WP 3, 6, 7. Recorded for this discovery request so far: 1.00 (not final). Last balance seen: about 230 credits. Human effort (rough): MVP 10–16 developer days, all 25–40.
+Totals: MVP (WP 0–5) about 62–102 credits; all about 118–200. Basis: recorded costs here — CAL-BREAK-01 7.8, LANG-01 14.9, MAIL-02 22.6, FIN-UX-01 33.5. These are my estimates, not measurements; uncertainty roughly ±40%, highest for WP 3, 6, 7. Recorded for this discovery request so far: 1.00 (not final). Last balance seen: about 230 credits. Human effort (rough): MVP 10–16 developer days, all 25–40.
 
 ## Phases
 1. MVP (WP 0–5): child, guardians, meeting subtype, display, cadence alert; messages unchanged.
@@ -77,7 +77,7 @@ Rollout: Preview behind the switch; each migration approved before applying (one
 - Parent meeting booked, paid, cancelled / no-show: cadence date unchanged; completed: date moves; joint counts only when configured; one alert per child; archived child shows none.
 - Series: edit one occurrence vs whole series keeps guardian selection and meeting IDs' payments.
 - Cancellation with/without fee; prepayment, partial payment, refund totals as before.
-- Adult client: forms, calendar, payments, invoices, reminders identical with the switch on and off.
+- Adult client: every screen and message identical with the switch on and off.
 - Public booking and group registration unchanged for adults; Google event has no name or subtype.
 
 ## Decisions needed (my default in brackets)
@@ -85,7 +85,7 @@ Rollout: Preview behind the switch; each migration approved before applying (one
 2. Reminder with several authorised recipients: all or primary only? [all flagged recipients of that meeting, one message each]
 3. Parent-only meeting title [child name + "Зустріч з батьками"; guardian names only in the card].
 4. Parent meeting price [normal service price, editable, zero allowed].
-5. Cadence unit [weeks, 1–52].
+5. Cadence unit [weeks].
 6. Does a joint meeting count toward cadence? [off by default, per child]
 7. Becoming adult: [manual; guardian message and representative rights off, links kept as history, payer only if re-confirmed].
 8. Languages [all six].
