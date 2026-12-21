@@ -6,7 +6,7 @@ Status: plan only. Read-only inspection of code, schema, policies and functions.
 
 | Area | Evidence | Meaning for CHILD |
 |---|---|---|
-| Client | `clients` (38 columns: name, email, phone, telegram*, notification_preference, confirmation_required, billing_*, status/archived_*, communication_language). No child, birth-date or contact-person field. Owner-only policy | Child flag and guardians are new |
+| Client | `clients` (38 columns: contacts, notification_preference, billing_*, archive fields). No child, birth-date or contact-person field. Owner-only policy | Child flag and guardians are new |
 | Client form | Create dialog inside `src/pages/ClientsPage.tsx` (l. 272–315) and edit in `ClientDetailPage.tsx`; writes via `useCreateClient`/`useUpdateClient` | Two call sites to extend |
 | Meeting | `appointments.client_id` and `service_id` NOT NULL; no participant column. "Pair" is guessed from service name/notes text (`calendarVisuals.ts` 89–96) | Subtype must be a new stored field, independent of service |
 | Recurring | `recurring_rules` (client_id, service_id, time, interval_weeks, days_of_week); individual series are deleted and regenerated on edit (`useEditRecurringAppointments`, 2701) | Guardian choice must live on the rule too, or edits lose it |
@@ -18,12 +18,12 @@ Status: plan only. Read-only inspection of code, schema, policies and functions.
 | Public booking | `public_create_booking_base` links a request to an existing client when email **or phone** matches; `decide_group_registration` matches by email, else creates a client | A parent's email shared by siblings picks one child arbitrarily |
 | Dashboard | `useNeedsAttention.ts` builds keys pending, unpaid, debt, prepaidLow, prepaidEmpty, noNext, lost; shared by Dashboard and Calendar | One new key fits the pattern |
 | Search | `ClientPicker.tsx` l. 71: name/email/phone, in the browser | Guardian names not searchable |
-| Delete / export | Client delete cascades to meetings, notes, agreements; income and invoices keep rows with client_id set null. `gdpr-export` uses a fixed table list; `admin_delete_user_and_data` likewise | New tables must be added to both |
+| Delete / export | Client delete cascades to meetings, notes, agreements; income and invoices stay with client_id null. `gdpr-export` and `admin_delete_user_and_data` use fixed table lists | Add new tables to both |
 | Plan limit | `enforce_free_starter_client_limit` counts `clients` rows | Guardians must not be client rows |
-| Feature switch | Only PostHog flags (`useFeatureFlag`) and constants in `featureVisibility.ts`; no per-account switch | Use a constant, off by default |
+| Feature switch | PostHog flags and constants in `featureVisibility.ts`; none per account | Use a constant, off by default |
 | Languages | Six dictionaries | Request names four; saved rule says six |
 
-Not verified: live row counts, the Telegram path in detail, whether the published functions match the repository (MAIL-01/02 changes and eight functions are still undeployed; BOOK-DUR-01 and CAL-UX-04 SQL unapplied).
+Not verified: live row counts, the Telegram path in detail, whether live functions match the repository (MAIL-01/02 and eight functions undeployed; BOOK-DUR-01, CAL-UX-04 SQL unapplied).
 
 ## Main risks by item
 - 01 low, additive. 02 roles inferred from relationship; cross-account link.
@@ -43,7 +43,7 @@ Not verified: live row counts, the Telegram path in detail, whether the publishe
 - `income.payer_guardian_id` (nullable); `invoices.payer_guardian_id` + `service_recipient_name` snapshot. Existing invoice snapshot columns carry the payer's details when a payer is chosen; issued invoices untouched.
 - `agreement_instances` / `agreement_invitations` / `agreement_acceptances` + `signer_guardian_link_id`, `signer_role`; signer name and role snapshot inside the immutable revision.
 - RLS on every new table: one policy per command, `TO authenticated`, `user_id = (select auth.uid())`; indexes on each foreign key and `(user_id, client_id)`; no anonymous access; no new public RPC in MVP.
-- Rollback: drop new tables and columns; nothing existing is renamed or backfilled. `participant_mode` default keeps Google sync, ledgers and reports unchanged.
+- Rollback: drop new tables and columns; nothing existing is renamed or backfilled.
 
 ## Work packages
 
@@ -71,9 +71,9 @@ Totals: MVP (WP 0–5) about 62–102 credits; everything about 118–200. Basis
 Rollout: built in Preview behind the switch; each migration shown for approval before it is applied (one backend serves Preview and the published app, so even additive SQL is a live change); functions deployed only on explicit go.
 
 ## Acceptance and manual regression (synthetic data)
-- Two accounts: account B cannot read, link or pick account A's guardians (direct API call refused).
+- Two accounts: B cannot read, link or pick A's guardians (direct call refused).
 - Two siblings, one mother: one contact, different roles per child; archiving a link keeps past meetings and signed documents.
-- Separated parents: only the chosen parent appears on a meeting and receives its messages; the other gets nothing.
+- Separated parents: only the chosen parent is on the meeting and gets its messages.
 - Parent meeting booked, paid, cancelled / no-show: cadence date unchanged; completed: date moves; joint counts only when configured; one alert per child; archived child shows none.
 - Series: edit one occurrence vs whole series keeps guardian selection and meeting IDs' payments.
 - Cancellation with and without fee; prepayment, partial payment, refund totals identical to before.
