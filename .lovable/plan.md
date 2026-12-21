@@ -6,20 +6,20 @@ Status: plan only. Read-only inspection of code, schema, policies and functions.
 
 | Area | Evidence | Meaning for CHILD |
 |---|---|---|
-| Client | `clients` (38 columns: name, email, phone, telegram*, notification_preference, confirmation_required, billing_*, status/archived_*, communication_language). No child, birth-date or contact-person field. Policy `Users manage own clients` (`auth.uid() = user_id`, ALL) | Child flag and guardians are new |
-| Client form | Create dialog inside `src/pages/ClientsPage.tsx` (l. 272–315) and edit in `ClientDetailPage.tsx`; writes via `useCreateClient`/`useUpdateClient` (`useData.ts` 95–155) | Two call sites to extend |
-| Meeting | `appointments.client_id` and `service_id` NOT NULL; no participant column. "Pair" is guessed from service name/notes text (`calendarVisuals.ts` 89–96); group = `group_session_id` | Subtype must be a new stored field, independent of service |
+| Client | `clients` (38 columns: name, email, phone, telegram*, notification_preference, confirmation_required, billing_*, status/archived_*, communication_language). No child, birth-date or contact-person field. Owner-only policy | Child flag and guardians are new |
+| Client form | Create dialog inside `src/pages/ClientsPage.tsx` (l. 272–315) and edit in `ClientDetailPage.tsx`; writes via `useCreateClient`/`useUpdateClient` | Two call sites to extend |
+| Meeting | `appointments.client_id` and `service_id` NOT NULL; no participant column. "Pair" is guessed from service name/notes text (`calendarVisuals.ts` 89–96) | Subtype must be a new stored field, independent of service |
 | Recurring | `recurring_rules` (client_id, service_id, time, interval_weeks, days_of_week); individual series are deleted and regenerated on edit (`useEditRecurringAppointments`, 2701) | Guardian choice must live on the rule too, or edits lose it |
 | Google Calendar | `_shared/googleCalendarEvent.ts`: generic title only, no names; sync reads fixed column lists | Already safe; keep, add a test |
 | Reminders | `send-session-reminders/index.ts` l. 69, 167 and reminder/cancellation handlers send to `clients.email` / `telegram_chat_id` directly | No recipient routing exists |
 | Confirmation link | `get_session_confirmation` returns `c.name` as client_name | A parent-only meeting would show the child's name to whoever holds the link |
 | Money | `income.client_id`, `expected_payments.client_id`, `client_credits`, prepayment ledger keyed by client; `_issue_payment_invoice` copies client name, email, phone and billing_* into `invoices` snapshot columns | Client linkage is sound; payer is not modelled |
-| Documents | `agreement_invitations.email_bound` typed by owner (`ClientAgreementsCard.tsx` 420); acceptances store `typed_name`; revisions immutable (trigger); buckets `agreement-documents`, `client-attachments` private, owner-folder policies | Signer identity/role not stored |
+| Documents | `agreement_invitations.email_bound` typed by owner (`ClientAgreementsCard.tsx` 420); acceptances store `typed_name`; revisions immutable (trigger); document buckets private, owner-folder policies | Signer identity/role not stored |
 | Public booking | `public_create_booking_base` links a request to an existing client when email **or phone** matches; `decide_group_registration` matches by email, else creates a client | A parent's email shared by siblings picks one child arbitrarily |
 | Dashboard | `useNeedsAttention.ts` builds keys pending, unpaid, debt, prepaidLow, prepaidEmpty, noNext, lost; shared by Dashboard and Calendar | One new key fits the pattern |
-| Search | `ClientPicker.tsx` l. 71 and Clients page search name/email/phone in the browser | Guardian names not searchable |
+| Search | `ClientPicker.tsx` l. 71: name/email/phone, in the browser | Guardian names not searchable |
 | Delete / export | Client delete cascades to meetings, notes, agreements; income and invoices keep rows with client_id set null. `gdpr-export` uses a fixed table list; `admin_delete_user_and_data` likewise | New tables must be added to both |
-| Limits | `enforce_free_starter_client_limit` counts `clients` rows | Guardians must not be client rows |
+| Plan limit | `enforce_free_starter_client_limit` counts `clients` rows | Guardians must not be client rows |
 | Feature switch | Only PostHog flags (`useFeatureFlag`) and constants in `featureVisibility.ts`; no per-account switch | Use a constant, off by default |
 | Languages | Six dictionaries (uk, en, ru, pl, fr, de) | Request names four; saved rule says six |
 
@@ -69,7 +69,7 @@ Not verified: live row counts, the Telegram path in detail, whether the publishe
 | 9 | Analytics breakdown, become-adult action, export/delete coverage (11, 12) | `finUxAdapter`, `growthFacts`, `gdpr-export`, `admin_delete_user_and_data`, assistant tools | 3 | 8–14 |
 | 10 | Public booking "booking for a child" (optional) | `PublicBookingPage`, booking RPC list+submit, inbox | 2, 6 | 8–16 |
 
-Totals: MVP (WP 0–5) about 62–102 credits; everything about 118–200. Basis: recorded costs of earlier work here — CAL-BREAK-01 7.8, LANG-01 14.9, MAIL-02 22.6, FIN-UX-01 33.5, GCAL-01 28.6 for its main step. These are my estimates, not measurements; uncertainty roughly ±40%, highest for WP 3, 6, 7. Recorded for this discovery request so far: 1.00 (not final). Last balance seen: about 230 credits. Human effort (rough, one developer): MVP 10–16 days, full 25–40 days.
+Totals: MVP (WP 0–5) about 62–102 credits; everything about 118–200. Basis: recorded costs of earlier work here — CAL-BREAK-01 7.8, LANG-01 14.9, MAIL-02 22.6, FIN-UX-01 33.5, GCAL-01 28.6 for its main step. These are my estimates, not measurements; uncertainty roughly ±40%, highest for WP 3, 6, 7. Recorded for this discovery request so far: 1.00 (not final). Last balance seen: about 230 credits. Human effort (rough, one developer): MVP 10–16 days, all 25–40.
 
 ## Phases
 1. MVP (WP 0–5): child, guardians, meeting subtype, display, cadence alert. No external message changes — reminders keep today's behaviour.
@@ -85,9 +85,8 @@ Rollout: built in Preview behind the switch; each migration shown for approval b
 - Parent meeting booked, paid, cancelled / no-show: cadence date unchanged; completed: date moves; joint counts only when configured; one alert per child; archived child shows none.
 - Series: edit one occurrence vs whole series keeps guardian selection and meeting IDs' payments.
 - Cancellation with and without fee; prepayment, partial payment, refund totals identical to before.
-- Adult client: forms, calendar, payments, invoices, reminders pixel- and value-identical with the switch on and off.
-- Public booking and group registration unchanged for adults.
-- Google event contains no name or subtype.
+- Adult client: forms, calendar, payments, invoices, reminders identical with the switch on and off.
+- Public booking and group registration unchanged for adults; Google event has no name or subtype.
 
 ## Decisions needed (my default in brackets)
 1. Child's own email/phone allowed alongside guardians? [yes, optional]
