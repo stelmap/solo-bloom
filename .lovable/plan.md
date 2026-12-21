@@ -16,17 +16,17 @@ Status: plan only. Read-only inspection; nothing edited, migrated or deployed; n
 | Money | `income.client_id`, `expected_payments.client_id`, `client_credits`, prepayment ledger keyed by client; `_issue_payment_invoice` copies client name, email, phone and billing_* into `invoices` snapshot columns | Client linkage is sound; payer is not modelled |
 | Documents | `agreement_invitations.email_bound` typed by owner (`ClientAgreementsCard.tsx` 420); acceptances store `typed_name`; revisions immutable (trigger); document buckets private, owner-folder policies | Signer identity/role not stored |
 | Public booking | `public_create_booking_base` links a request to an existing client when email **or phone** matches; `decide_group_registration` matches by email, else creates a client | A parent's email shared by siblings picks one child arbitrarily |
-| Dashboard | `useNeedsAttention.ts` builds keys pending, unpaid, debt, prepaidLow, prepaidEmpty, noNext, lost; shared by Dashboard and Calendar | One new key fits the pattern |
+| Dashboard | `useNeedsAttention.ts` builds seven keyed rows (pending … noNext, lost), shared by Dashboard and Calendar | One new key fits |
 | Search | `ClientPicker.tsx` l. 71: name/email/phone, in the browser | Guardian names not searchable |
 | Delete / export | Client delete cascades to meetings, notes, agreements; income and invoices stay with client_id null. `gdpr-export` and `admin_delete_user_and_data` use fixed table lists | Add new tables to both |
 | Plan limit | `enforce_free_starter_client_limit` counts `clients` rows | Guardians must not be client rows |
 | Feature switch | PostHog flags and constants in `featureVisibility.ts`; none per account | Use a constant, off by default |
-| Languages | Six dictionaries | Request names four; saved rule says six |
+| Languages | Six dictionaries | Request names four; saved rule: six |
 
 Not verified: live row counts, the Telegram path in detail, whether live functions match the repository (MAIL-01/02 and eight functions undeployed; BOOK-DUR-01, CAL-UX-04 SQL unapplied).
 
 ## Main risks by item
-- 01 low, additive. 02 roles inferred from relationship; cross-account link.
+- 02 roles inferred from relationship; cross-account link.
 - 03 series edit loses guardian choice or rewrites history. 04 guardian name leaking outside the app.
 - 05 altering issued invoices; breaking prepayment/refund maths.
 - 06 wrong recipient, duplicates, sibling mix-up — highest risk.
@@ -61,7 +61,7 @@ Not verified: live row counts, the Telegram path in detail, whether live functio
 | 9 | Analytics breakdown, become-adult action, export/delete coverage (11, 12) | `finUxAdapter`, `growthFacts`, `gdpr-export`, `admin_delete_user_and_data`, assistant tools | 3 | 8–14 |
 | 10 | Public booking "booking for a child" (optional) | `PublicBookingPage`, booking RPC list+submit, inbox | 2, 6 | 8–16 |
 
-Totals: MVP (WP 0–5) about 62–102 credits; everything about 118–200. Basis: recorded costs here — CAL-BREAK-01 7.8, LANG-01 14.9, MAIL-02 22.6, FIN-UX-01 33.5. These are my estimates, not measurements; uncertainty roughly ±40%, highest for WP 3, 6, 7. Recorded for this discovery request so far: 1.00 (not final). Last balance seen: about 230 credits. Human effort (rough, one developer): MVP 10–16 days, all 25–40.
+Totals: MVP (WP 0–5) about 62–102 credits; everything about 118–200. Basis: recorded costs here — CAL-BREAK-01 7.8, LANG-01 14.9, MAIL-02 22.6, FIN-UX-01 33.5. These are my estimates, not measurements; uncertainty roughly ±40%, highest for WP 3, 6, 7. Recorded for this discovery request so far: 1.00 (not final). Last balance seen: about 230 credits. Human effort (rough): MVP 10–16 developer days, all 25–40.
 
 ## Phases
 1. MVP (WP 0–5): child, guardians, meeting subtype, display, cadence alert; messages unchanged.
@@ -83,7 +83,7 @@ Rollout: Preview behind the switch; each migration approved before applying (one
 ## Decisions needed (my default in brackets)
 1. Child's own email/phone allowed alongside guardians? [yes, optional]
 2. Reminder with several authorised recipients: all or primary only? [all flagged recipients of that meeting, one message each]
-3. Parent-only meeting title [child name + "Зустріч з батьками"]; guardian names only inside the card.
+3. Parent-only meeting title [child name + "Зустріч з батьками"; guardian names only in the card].
 4. Parent meeting price [normal service price, editable, zero allowed].
 5. Cadence unit [weeks, 1–52].
 6. Does a joint meeting count toward cadence? [off by default, per child]
