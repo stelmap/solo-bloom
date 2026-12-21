@@ -1,110 +1,93 @@
-# PAY-01 — Register payment: record newly received money
+# CHILD — Child & Guardian Management: discovery and plan
 
-Status: plan only. Nothing was edited, migrated, deployed or written to real data.
+Status: plan only. Read-only inspection; nothing edited, migrated or deployed; no client rows read.
 
-## What the screen does today (confirmed by reading the code and opening it with synthetic data)
+## As-is (verified today)
 
-Screenshot: `pay-01-register-payment-current.png` (opened from a completed, unpaid €80 meeting of a synthetic client who also owes €80 + €50 + €80 on three older meetings).
+| Area | Evidence | Meaning for CHILD |
+|---|---|---|
+| Client | `clients` (38 columns: contacts, notification_preference, billing_*, archive fields). No child, birth-date or contact-person field. Owner-only policy | Child flag and guardians are new |
+| Client form | Create dialog inside `src/pages/ClientsPage.tsx` (l. 272–315) and edit in `ClientDetailPage.tsx`; writes via `useCreateClient`/`useUpdateClient` | Two call sites to extend |
+| Meeting | `appointments.client_id` and `service_id` NOT NULL; no participant column. "Pair" is guessed from service name/notes text (`calendarVisuals.ts` 89–96) | Subtype must be a new stored field, independent of service |
+| Recurring | `recurring_rules` (client_id, service_id, time, interval_weeks, days_of_week); individual series are deleted and regenerated on edit (`useEditRecurringAppointments`, 2701) | Guardian choice must live on the rule too, or edits lose it |
+| Google Calendar | `_shared/googleCalendarEvent.ts`: generic title only, no names; sync reads fixed column lists | Already safe; keep, add a test |
+| Reminders | `send-session-reminders/index.ts` l. 69, 167 and reminder/cancellation handlers send to `clients.email` / `telegram_chat_id` directly | No recipient routing exists |
+| Confirmation link | `get_session_confirmation` returns `c.name` as client_name | A parent-only meeting would show the child's name to whoever holds the link |
+| Money | `income.client_id`, `expected_payments.client_id`, `client_credits`, prepayment ledger keyed by client; `_issue_payment_invoice` copies client name, email, phone and billing_* into `invoices` snapshot columns | Client linkage is sound; payer is not modelled |
+| Documents | `agreement_invitations.email_bound` typed by owner (`ClientAgreementsCard.tsx` 420); acceptances store `typed_name`; revisions immutable (trigger); document buckets private, owner-folder policies | Signer identity/role not stored |
+| Public booking | `public_create_booking_base` links a request to an existing client when email **or phone** matches; `decide_group_registration` matches by email, else creates a client | A parent's email shared by siblings picks one child arbitrarily |
+| Dashboard | `useNeedsAttention.ts` builds seven keyed rows (pending … noNext, lost), shared by Dashboard and Calendar | One new key fits |
+| Search | `ClientPicker.tsx` l. 71: name/email/phone | Guardian names not searchable |
+| Delete / export | Client delete cascades to meetings, notes, agreements; income and invoices stay with client_id null. `gdpr-export` and `admin_delete_user_and_data` use fixed table lists | Add new tables to both |
+| Plan limit | `enforce_free_starter_client_limit` counts `clients` rows | Guardians must not be client rows |
+| Feature switch | PostHog flags and constants in `featureVisibility.ts`; none per account | Use a constant, off by default |
+| Languages | Six dictionaries | Request names four; saved rule: six |
 
-- The window is titled "Link payment to sessions"; the buttons are "Back" and "Save income". It is the second step of the Payments "Add income" wizard, reused as-is.
-- Client, amount (the meeting's outstanding €80), today's date and the default payment method are prefilled. The date is editable.
-- Only the meeting the card was opened from is ticked. The three older debts are listed but not ticked; the owner has to tick rows or press "Auto-allocate".
-- The amount is shown twice (summary strip and field); wording says "sessions" instead of "meetings".
-- Money not linked to any meeting is saved as the client's prepayment (this part already matches the request).
+Not verified: live row counts, the Telegram path in detail, whether live functions match the repository (MAIL-01/02 and eight functions undeployed; BOOK-DUR-01, CAL-UX-04 SQL unapplied).
 
-## What already matches the request (no change planned)
+## Main risks by item
+- 02 roles inferred from relationship; cross-account link.
+- 03 series edit loses guardian choice or rewrites history. 04 guardian name leaking outside the app.
+- 05 altering issued invoices; breaking prepayment/refund maths.
+- 06 wrong recipient, duplicates, sibling mix-up — highest risk.
+- 07–08 counting booked or paid instead of completed. 09 presuming legal authority.
+- 10 silent merge of two people with one email. 11 double counting joint meetings. 12 guardian still messaged after adulthood.
 
-- One receipt = one payment record = one invoice. The invoice is issued by the existing database trigger once per payment, for the received amount, never per allocation; reprocessing the same payment returns the same invoice. Invoice numbering and issue-date rules are untouched.
-- Partial payment updates the meeting status and the expected payment (the old expected payment is closed and a new one is created for the rest).
-- Future meetings are never offered for allocation in this window.
-- Completing a meeting stays independent of payment (card rule from the redesign is not touched).
+## Proposed data model (all additive; existing rows become adult, client-only)
 
-## Gaps against the request (confirmed)
+- `clients` + `is_child boolean not null default false`, `date_of_birth date`, `became_adult_at timestamptz`, `parent_meeting_interval_weeks int`, `parent_meeting_start_date date`, `parent_meeting_counts_joint boolean not null default false`.
+- `guardian_contacts`: id, user_id, full_name, email, phone, communication_language, notes, archived_at, timestamps. Index `(user_id, lower(email))`, not unique.
+- `client_guardians` (per-child link): id, user_id, client_id, guardian_id, relationship (mother/father/grandparent/guardian/other + free text), is_primary, is_payer, receives_reminders, is_verified_representative, verified_at, verified_note, archived_at, archive_reason, timestamps. Unique active pair `(client_id, guardian_id)`; one active primary per child; trigger: both sides belong to the same `user_id` and the client is a child.
+- `appointments.participant_mode text not null default 'client'` (client / guardian / joint) with check; same column on `recurring_rules`.
+- `appointment_guardians` (appointment_id, client_guardian_id, user_id) and `recurring_rule_guardians` (rule_id, client_guardian_id, user_id).
+- `income.payer_guardian_id` (nullable); `invoices.payer_guardian_id` + `service_recipient_name` snapshot. Existing invoice snapshot columns carry the payer's details when a payer is chosen; issued invoices untouched.
+- `agreement_instances` / `agreement_invitations` / `agreement_acceptances` + `signer_guardian_link_id`, `signer_role`; signer name and role snapshot inside the immutable revision.
+- RLS on every new table: one policy per command, `TO authenticated`, `user_id = (select auth.uid())`; indexes on each foreign key and `(user_id, client_id)`; no anonymous access; no new public RPC in MVP.
+- Rollback: drop new tables and columns; nothing existing is renamed or backfilled.
 
-1. No automatic oldest-first preview; allocation is manual ticking.
-2. The saving is a chain of separate requests from the browser (payment, audit, allocations, prepayment, expected payments, status recalculation). It is not atomic, and nothing prevents the same receipt being stored twice apart from the button being disabled while saving.
-3. Existing prepayment balance is not shown in the window, so the owner cannot see that it is separate from the new money.
-4. Cancellation charges: cancelled meetings are excluded from the list, so a cancelled meeting that still owes money cannot receive the new payment here (it currently goes through "Edit payment" on the card).
-5. Group participant debts appear in the list under the group meeting's ID. Saving against such a row would link the money to the shared group meeting instead of the participant's own payment record. The card already hides Register payment for group meetings, but the Payments entry points do not.
-6. Opened from a scheduled future meeting, the meeting is not in the list, so the whole amount silently becomes general prepayment.
+## Work packages
 
-## Proposed behaviour
+| WP | Scope | Touches | Depends | Credits (my estimate) |
+|---|---|---|---|---|
+| 0 | Decisions, spec, test fixtures | docs | — | 2–4 |
+| 1 | Schema + RLS + off-by-default switch; child checkbox, DOB/age (CHILD-01) | migration, `ClientsPage`, `ClientDetailPage`, `useData`, 6 locales | 0 | 10–16 |
+| 2 | Guardians card: add, roles, primary, archive, reuse for siblings, search (02, 10) | new card on client page, `ClientPicker`, new hook | 1 | 14–22 |
+| 3 | Participant mode + guardian choice, one-off and series, occurrence/series edit (03) | `CalendarPage` form, `SessionDetailSheet`, `useCreateRecurringRule`, `useEditRecurringAppointments`, `recurringSeries.ts` | 2 | 18–30 |
+| 4 | Titles and subtype in calendar, history, Today; Google export test (04) | `CalendarEventCard`, `UnifiedDashboard`, `dashboardSchedule.ts`, sync test | 3 | 8–14 |
+| 5 | Cadence + Needs Attention row (07, 08) | new pure module + tests, `useNeedsAttention`, client page | 3 | 10–16 |
+| 6 | Recipient routing for reminder, confirmation, cancellation, booking emails, Telegram (06) | new `_shared` resolver, 5 functions, `get_session_confirmation` | 2, 3, MAIL-02 deployed | 16–26 |
+| 7 | Payer on payment, invoice snapshot, paid/free parent meeting (05) | `_issue_payment_invoice`, payment dialogs, `invoicePdf.ts` | 2, 3 | 14–24 |
+| 8 | Signer and role on documents (09) | `ClientAgreementsCard`, agreement functions, signed PDF | 2 | 10–18 |
+| 9 | Analytics breakdown, become-adult action, export/delete coverage (11, 12) | `finUxAdapter`, `growthFacts`, `gdpr-export`, `admin_delete_user_and_data`, assistant tools | 3 | 8–14 |
+| 10 | Public booking "booking for a child" (optional) | `PublicBookingPage`, booking RPC list+submit, inbox | 2, 6 | 8–16 |
 
-```text
-Register payment                                   [x]
-Synthetic Client
-Amount received [ 80.00 ]   Date [ today ]   Method (Cash) (Bank transfer)
-Quick fill:  This meeting €80   |   Everything owed €290
+Totals: MVP (WP 0–5) about 62–102 credits; all about 118–200. Basis: recorded costs here — CAL-BREAK-01 7.8, LANG-01 14.9, MAIL-02 22.6, FIN-UX-01 33.5. These are my estimates, not measurements; uncertainty roughly ±40%, highest for WP 3, 6, 7. Recorded for this discovery request so far: 1.00 (not final). Last balance seen: about 230 credits. Human effort (rough): MVP 10–16 developer days, all 25–40.
 
-How this payment will be applied
-  Nov 25  Consultation   owed €80   -> €80
-  Dec 2   Consultation   owed €50   -> €0
-  Dec 9   Consultation   owed €80   -> €0
-  Dec 16  This meeting   owed €80   -> €0
-  Prepayment                          €0
-  [Change allocation]
+## Phases
+1. MVP (WP 0–5): child, guardians, meeting subtype, display, cadence alert; messages unchanged.
+2. Messages and documents (WP 6, 8).
+3. Money (WP 7), then WP 9, optional WP 10.
 
-Existing prepayment balance: €0 (not used by this payment)   [Apply existing balance]
+Rollout: Preview behind the switch; each migration approved before applying (one backend serves Preview and the published app, so additive SQL is still a live change); functions deployed only on explicit go.
 
-                                   [Cancel] [Register payment]
-```
+## Acceptance and manual regression (synthetic data)
+- Two accounts: B cannot read, link or pick A's guardians (direct call refused).
+- Two siblings, one mother: one contact, different roles per child; archiving a link keeps past meetings and signed documents.
+- Separated parents: only the chosen parent is on the meeting and gets its messages.
+- Parent meeting booked, paid, cancelled / no-show: cadence date unchanged; completed: date moves; joint counts only when configured; one alert per child; archived child shows none.
+- Series: edit one occurrence vs whole series keeps guardian selection and meeting IDs' payments.
+- Cancellation with/without fee; prepayment, partial payment, refund totals as before.
+- Adult client: every screen and message identical with the switch on and off.
+- Public booking and group registration unchanged for adults; Google event has no name or subtype.
 
-- Title and button "Register payment"; "meetings" wording; amount shown once; six languages.
-- Opened from a card: client fixed, amount = outstanding of that meeting, date = today (editable), default method.
-- The preview recalculates on every amount change: oldest eligible charge first, the current meeting in its date order, the rest as prepayment. Partial amounts mark the last touched meeting as partially paid.
-- "Change allocation" reveals the existing tick-and-edit table for owners who want an explicit split. An explicit split is never overwritten by the automatic preview until the owner presses "Reset to automatic".
-- "Apply existing balance" stays a separate secondary action and uses the existing balance-to-debt function; it creates no payment and no invoice. New money and existing balance are never mixed in one save.
-- Eligible charges: completed meetings with unpaid, awaiting-payment or partially paid status; cancelled or no-show meetings only when they carry a charge (awaiting-payment or partial status, never "not applicable").
-- Not eligible: future meetings, cancelled without charge, group participant debts (shown as a read-only line "Group payments are recorded in Participant billing"), opening debts (separate ledger, unchanged).
-- Same window and same save for every entry point: meeting card, Payments > Add income (step 2), Payment audit > New payment. Editing an existing payment keeps its current screen and rules.
-
-## Decisions needed from the owner
-
-A. Order versus default amount. With the default amount (this meeting's €80) and strict oldest-first, the €80 goes to the oldest debt and the meeting the owner opened stays unpaid. The existing "mark as paid" rule in Payments does the opposite on purpose: the meeting being paid first, then older debts.
-   - A1 (as requested, recommended): strict oldest-first, with a clear note "This meeting stays unpaid" and the quick fill "Everything owed".
-   - A2: this meeting first, then oldest.
-B. Scheduled meeting not yet held. A1-style: older debts first, then this one meeting as an advance payment (existing "paid in advance" rule), never other future meetings. Alternative: everything beyond past debts becomes general prepayment.
-C. Backdated payment date. Proposed: the date does not restrict which past meetings can be covered (a payment dated before a meeting may still cover it), as today. The invoice issue date stays the day of issuing; the payment date is stored separately, as today.
-D. Cancellation charges included in automatic allocation (proposed yes, only when a charge exists).
-E. Group participant debts stay out of this window in PAY-01 (proposed yes).
-
-## Stages
-
-Stage 1 — no database change, preview only
-- New pure allocation helper and its tests.
-- Rebuild the "new payment" half of the existing window around the preview; keep the table behind "Change allocation".
-- Show existing balance and the separate "Apply existing balance" action.
-- Exclude group rows, include charged cancellations.
-- Second-click guard in the browser. Saving still uses today's shared save, so it is still not atomic.
-
-Stage 2 — needs approval for a live database change
-- One database function that stores the payment, audit entry, allocations, prepayment remainder, expected-payment updates and status recalculation in a single transaction, owner-scoped, under a per-client lock, re-checking each meeting's remaining debt at save time.
-- A request key column with a unique index on payments, so a repeated submit returns the first payment instead of creating a second one (and therefore a second invoice).
-- The shared save hook calls this function; all entry points benefit.
-
-## Technical details
-
-Files to change
-- `src/lib/paymentAllocation.ts` (new): `planPaymentAllocation({ amount, charges, currentAppointmentId, order })`, `isEligibleCharge`.
-- `src/test/paymentAllocation.test.ts` (new).
-- `src/components/IncomeConfirmationDialog.tsx`: add-flow branch only; edit branch untouched.
-- `src/lib/incomeFlowCopy.ts`: new strings, six languages.
-- `src/lib/incomeAppointmentFilters.ts`: charged-cancellation predicate that ignores `not_applicable`.
-- `src/components/SessionDetailSheet.tsx`: pass the current meeting for scheduled meetings (decision B) and refresh after save.
-- `src/hooks/useData.ts` (`useSaveIncomeConfirmation`): Stage 1 unchanged apart from a single-flight guard; Stage 2 switches to the new function.
-- Stage 2 migration: `register_client_payment(...)` function, `income.request_key` + unique index `(user_id, request_key)`.
-
-Unchanged: `_issue_payment_invoice`, `_next_invoice_number`, `create_confirmed_payment_invoice` trigger, `apply_payment_to_client_debts`, `consume_client_credit_for_appointment`, group completion and participant billing, `completionRoute`.
-
-Observation, not part of this change: invoices created from this window carry the generic service text "Payment" because the payment is not tied to one meeting; this is existing behaviour and stays.
-
-Tests (synthetic data, saves intercepted)
-- Unit: exact amount; partial; several debts; excess to prepayment; no debts (all prepayment); existing balance untouched and not double counted; charged cancellation included, uncharged excluded; future excluded; group row excluded; manual override respected; rounding to cents.
-- Browser: card, Payments wizard and Payment audit entry points; duplicate submit sends one payment; one payment and one invoice trigger per save; meeting status and outstanding after exact/partial; Dashboard and Payments totals refresh; edit-payment screen unchanged; 390px and six languages.
-- Stage 2 only: transaction rollback on failure, repeated request key, two owners cannot touch each other's rows.
-
-## Blockers
-
-- Atomic and idempotent saving cannot be delivered without the Stage 2 live database change; it needs explicit approval.
-- Decisions A and B change which meeting ends up paid, so they are needed before Stage 1.
-- Not verified in this turn: a real save, real invoice creation and real Dashboard totals (all writes were intercepted).
+## Decisions needed (my default in brackets)
+1. Child's own email/phone allowed alongside guardians? [yes, optional]
+2. Reminder with several authorised recipients: all or primary only? [all flagged recipients of that meeting, one message each]
+3. Parent-only meeting title [child name + "Зустріч з батьками"; guardian names only in the card].
+4. Parent meeting price [service price, editable, zero allowed].
+5. Cadence unit [weeks].
+6. Does a joint meeting count toward cadence? [off by default, per child]
+7. Becoming adult: [manual; guardian message and representative rights off, links kept as history, payer only if re-confirmed].
+8. Languages [six].
+9. Public booking for a child in MVP? [no; owner links in the inbox].
+10. Invoice addressed to payer with child named as service recipient? [yes, optional line].
