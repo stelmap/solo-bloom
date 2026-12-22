@@ -10,7 +10,7 @@ import { practiceClock, calendarDate } from "@/lib/calendarClock";
 import { fetchAllPages } from "@/lib/fetchAllPages";
 import { ensureGroupSession, withCanonicalGroup } from "@/lib/groupSessionSync";
 import { track } from "@/lib/analytics";
-import { generateRecurringAppointments, convertAppointmentToSeries, type SeriesRuleInput } from "@/lib/recurringSeries";
+import { generateRecurringAppointments, convertAppointmentToSeries, dayBefore, markSeriesFilled, ruleAfterSeriesEdit, type SeriesRuleInput } from "@/lib/recurringSeries";
 import { growthSignal } from "@/lib/growthSignals";
 import { getDemoActionMessage, useDemoMode, useDemoWriteGuard, useFreeStarterMode, FREE_STARTER_CLIENT_LIMIT } from "@/hooks/useDemoWorkspace";
 import { claimPaymentSlot, incomeDedupeKey } from "@/lib/incomeDedupe";
@@ -2677,6 +2677,7 @@ export function useCreateRecurringRule() {
         const { error: aptErr } = await supabase.from("appointments").insert(appointments as any);
         if (aptErr) throw aptErr;
       }
+      await markSeriesFilled(supabase, ruleData as any);
       return { rule: ruleData, count: appointments.length + (firstAppointmentId ? 1 : 0) };
     },
     onSuccess: () => { [...INVALIDATE_APPOINTMENTS, ...INVALIDATE_FINANCIAL, "recurring-rules"].forEach(k => qc.invalidateQueries({ queryKey: [k] })); },
@@ -2726,6 +2727,18 @@ export function useEditRecurringAppointments() {
         const intervalChanged = recurrenceUpdates.interval_weeks !== undefined && recurrenceUpdates.interval_weeks !== rule.interval_weeks;
         if (!daysChanged && !intervalChanged) recurrenceUpdates = undefined;
       }
+
+      // Keep the series rule in step with a change to "this and following" / "all",
+      // so the automatic continuation repeats the new time and values.
+      const syncRuleAfterSeriesEdit = async (editedWas: string) => {
+        const { data: rule } = await supabase.from("recurring_rules").select("days_of_week").eq("id", ruleId).maybeSingle();
+        if (!rule) return;
+        const moved = deltaMs ? { from: editedWas, to: new Date(new Date(editedWas).getTime() + deltaMs).toISOString() } : undefined;
+        const ruleUpdates = ruleAfterSeriesEdit(rule, fieldUpdates, moved);
+        if (Object.keys(ruleUpdates).length === 0) return;
+        const { error } = await supabase.from("recurring_rules").update(ruleUpdates as any).eq("id", ruleId);
+        if (error) throw error;
+      };
 
       if (scope === "this") {
         const thisUpdates: Record<string, any> = { ...fieldUpdates };
@@ -2792,6 +2805,7 @@ export function useEditRecurringAppointments() {
             const { error } = await supabase.from("appointments").update({ status: "cancelled" }).eq("id", previous.id);
             if (error) throw error;
           }
+          await markSeriesFilled(supabase, ruleForGen as any);
           return;
         }
 
@@ -2818,6 +2832,7 @@ export function useEditRecurringAppointments() {
           const { error: insErr } = await supabase.from("appointments").insert(newApts as any);
           if (insErr) throw insErr;
         }
+        await markSeriesFilled(supabase, ruleForGen as any);
       } else if (scope === "following") {
         const { data: apt } = await supabase.from("appointments").select("scheduled_at").eq("id", appointmentId).single();
         if (apt) {
@@ -2832,6 +2847,7 @@ export function useEditRecurringAppointments() {
             }
             await supabase.from("appointments").update(perAptUpdates as any).eq("id", a.id);
           }
+          await syncRuleAfterSeriesEdit(apt.scheduled_at);
         }
       } else if (scope === "all") {
         const { data: allApts } = await supabase.from("appointments").select("id, status, scheduled_at")
@@ -2845,6 +2861,8 @@ export function useEditRecurringAppointments() {
           }
           await supabase.from("appointments").update(perAptUpdates as any).eq("id", a.id);
         }
+        const edited = (allApts || []).find(a => a.id === appointmentId);
+        if (edited) await syncRuleAfterSeriesEdit(edited.scheduled_at);
       }
     },
     onSuccess: () => { [...INVALIDATE_APPOINTMENTS, ...INVALIDATE_FINANCIAL, "recurring-rules"].forEach(k => qc.invalidateQueries({ queryKey: [k] })); },
@@ -2922,6 +2940,17 @@ export function useDeleteRecurringAppointments() {
 
       if (scope === "all" && protectedCount === 0) {
         await supabase.from("recurring_rules").delete().eq("id", ruleId).eq("user_id", userId);
+      }
+      // Ending a series from some meeting on is a deliberate end date, so the
+      // automatic continuation never brings the removed meetings back.
+      if (scope === "following") {
+        const first = list.reduce((min, a) => (a.scheduled_at < min ? a.scheduled_at : min), list[0].scheduled_at);
+        const endDate = dayBefore(first);
+        const { data: ruleRow } = await supabase.from("recurring_rules").select("end_date").eq("id", ruleId).eq("user_id", userId).maybeSingle();
+        if (ruleRow && (!ruleRow.end_date || ruleRow.end_date > endDate)) {
+          const { error: endErr } = await supabase.from("recurring_rules").update({ end_date: endDate } as any).eq("id", ruleId).eq("user_id", userId);
+          if (endErr) throw endErr;
+        }
       }
 
       return { deleted: safeIds.length, protected: protectedCount };

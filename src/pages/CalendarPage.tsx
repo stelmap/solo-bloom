@@ -40,6 +40,7 @@ import { QueryFeedback } from "@/components/QueryFeedback";
 import { dedupeAppointmentsById } from "@/lib/calendarDedupe";
 import { useState, useMemo, useCallback, useRef, useEffect } from "react";
 import { useQueryClient, useQuery } from "@tanstack/react-query";
+import { ruleAfterSeriesEdit } from "@/lib/recurringSeries";
 import { format, parseISO, addDays, startOfWeek, isSameDay, isBefore, startOfDay, addMonths, startOfMonth, endOfMonth, endOfWeek, endOfDay, eachDayOfInterval, isSameMonth } from "date-fns";
 import { getDateLocale } from "@/lib/dateLocale";
 import { formatTime, formatScheduledTime } from "@/lib/timeFormat";
@@ -1828,6 +1829,15 @@ export default function CalendarPage() {
         }
         const failed = results.find(result => result.error);
         if (failed?.error) throw failed.error;
+        // Keep the series rule in step, so the automatic continuation repeats the new time.
+        if (deltaMs !== 0) {
+          const { data: rule } = await supabase.from("recurring_rules").select("days_of_week").eq("id", apt.recurring_rule_id).maybeSingle();
+          const ruleUpdates = rule ? ruleAfterSeriesEdit(rule, {}, { from: oldScheduled.toISOString(), to: newScheduled.toISOString() }) : {};
+          if (Object.keys(ruleUpdates).length > 0) {
+            const { error: ruleErr } = await supabase.from("recurring_rules").update(ruleUpdates as any).eq("id", apt.recurring_rule_id);
+            if (ruleErr) throw ruleErr;
+          }
+        }
       }
       toast({ title: t("calendar.sessionMoved") });
     } catch (e: any) {

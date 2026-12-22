@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { convertAppointmentToSeries, generateRecurringAppointments, repeatDayOf } from "@/lib/recurringSeries";
+import { convertAppointmentToSeries, dayBefore, generateRecurringAppointments, markSeriesFilled, repeatDayOf, ruleAfterSeriesEdit, seriesHorizon } from "@/lib/recurringSeries";
 
 /** Tiny in-memory stand-in for the database client: just what the conversion uses. */
 function fakeDb(seed: { appointments: any[]; recurring_rules?: any[] }, fail: Record<string, any> = {}) {
@@ -53,7 +53,8 @@ const weekly = (over: any = {}) => ({
   client_id: "c1", service_id: "s1", time: "18:00", duration_minutes: 50, price: 180,
   recurrence_type: "weekly", interval_weeks: 1, days_of_week: [4], start_date: "2026-12-17", ...over,
 });
-const convert = (db: any, rule = weekly()) => convertAppointmentToSeries(db, { appointmentId: "apt-1", userId: "owner", rule });
+const TODAY = new Date(2026, 11, 22);
+const convert = (db: any, rule = weekly()) => convertAppointmentToSeries(db, { appointmentId: "apt-1", userId: "owner", rule, today: TODAY });
 
 describe("turning a one-off meeting into a repeating one", () => {
   it("keeps the original as the first meeting and adds only the following weeks", async () => {
@@ -94,12 +95,12 @@ describe("turning a one-off meeting into a repeating one", () => {
     ]);
   });
 
-  it("without an end date stops at the end of the year, like a series made in Create", async () => {
+  it("without an end date continues through next year, like a series made in Create", async () => {
     const db = fakeDb({ appointments: [original()] });
     const result = await convert(db);
-    expect(result.count).toBe(3); // 17, 24, 31 December
-    const sameAsCreate = generateRecurringAppointments({ ...weekly(), id: "x" }, "owner").map(a => a.scheduled_at);
-    expect(sameAsCreate).toHaveLength(3);
+    expect(result.count).toBe(55); // 17 Dec 2026 … 30 Dec 2027
+    const sameAsCreate = generateRecurringAppointments({ ...weekly(), id: "x" }, "owner", TODAY).map(a => a.scheduled_at);
+    expect(sameAsCreate).toHaveLength(55);
   });
 
   it("saving again does not build a second series or duplicate meetings", async () => {
@@ -117,7 +118,7 @@ describe("turning a one-off meeting into a repeating one", () => {
     const [a, b] = await Promise.all([convert(db), convert(db)]);
     expect([a.alreadySeries, b.alreadySeries].sort()).toEqual([false, true]);
     expect(db.tables().recurring_rules).toHaveLength(1);
-    expect(db.tables().appointments).toHaveLength(3);
+    expect(db.tables().appointments).toHaveLength(55);
     expect(a.ruleId).toBe(b.ruleId);
   });
 
@@ -182,5 +183,70 @@ describe("turning a one-off meeting into a repeating one", () => {
     expect(repeatDayOf("2026-12-17")).toBe(4);
     expect(repeatDayOf("2026-12-20")).toBe(7);
     expect(repeatDayOf("2026-12-21")).toBe(1);
+  });
+});
+
+describe("open-ended series continue past the year's end (CAL-YEAR-01)", () => {
+  const dec22 = new Date(2026, 11, 22);
+  const dates = (rule: any, today: Date) => generateRecurringAppointments({ id: "r", ...rule }, "owner", today).map(a => a.scheduled_at.slice(0, 16));
+
+  it("fills at least twelve months, and from October the whole of next year", () => {
+    const iso = (d: Date) => seriesHorizon(d).toISOString().slice(0, 10);
+    expect(iso(dec22)).toBe("2027-12-31");
+    expect(iso(new Date(2027, 0, 15))).toBe("2028-01-15");
+    expect(iso(new Date(2027, 8, 30))).toBe("2028-09-30");
+    expect(iso(new Date(2027, 9, 1))).toBe("2028-12-31");
+    expect(iso(new Date(2028, 1, 29))).toBe("2029-02-28");
+  });
+
+  it("a weekly series started in December 2026 runs through all of 2027", () => {
+    const all = dates(weekly(), dec22);
+    expect(all[0]).toBe("2026-12-17T18:00");
+    expect(all).toContain("2026-12-31T18:00");
+    expect(all).toContain("2027-01-07T18:00");
+    expect(all[all.length - 1]).toBe("2027-12-30T18:00");
+    expect(all).toHaveLength(55);
+    expect(new Set(all).size).toBe(all.length);
+  });
+
+  it("a series started in January 2027 reaches January 2028", () => {
+    const all = dates(weekly({ start_date: "2027-01-14" }), new Date(2027, 0, 14));
+    expect(all[all.length - 1]).toBe("2028-01-13T18:00");
+  });
+
+  it("keeps the every-2-weeks and every-4-weeks rhythm and the wall-clock hour across clock changes", () => {
+    for (const interval of [2, 4]) {
+      const all = dates(weekly({ interval_weeks: interval }), dec22);
+      const days = all.map(a => Date.parse(a + ":00Z") / 86_400_000);
+      expect(days.slice(1).every((d, i) => d - days[i] === interval * 7)).toBe(true);
+      expect(all.every(a => a.endsWith("T18:00"))).toBe(true); // March and October 2027 included
+      expect(all.some(a => a.startsWith("2027-04")) && all.some(a => a.startsWith("2027-11"))).toBe(true);
+    }
+  });
+
+  it("a chosen end date is respected exactly", () => {
+    expect(dates(weekly({ end_date: "2027-01-14" }), dec22)).toEqual(["2026-12-17T18:00", "2026-12-24T18:00", "2026-12-31T18:00", "2027-01-07T18:00", "2027-01-14T18:00"]);
+    expect(dates(weekly({ end_date: "2026-12-24" }), dec22)).toHaveLength(2);
+  });
+
+  it("records how far a new open-ended series was filled, and nothing for a series with an end date", async () => {
+    const updates: any[] = [];
+    const db = { from: () => ({ update: (p: any) => ({ eq: async () => { updates.push(p); return { error: null }; } }) }) };
+    await markSeriesFilled(db, { id: "r", start_date: "2026-12-17", end_date: null }, dec22);
+    await markSeriesFilled(db, { id: "r", start_date: "2026-12-17", end_date: "2027-03-01" }, dec22);
+    expect(updates).toEqual([{ generated_until: "2027-12-31" }]);
+  });
+
+  it("ending a series from a meeting on gives the day before as its end date", () => {
+    expect(dayBefore("2027-03-01T10:00:00+00:00")).toBe("2027-02-28");
+    expect(dayBefore("2027-01-01T00:30:00+00:00")).toBe("2026-12-31");
+  });
+
+  it("moving or changing the whole series updates the rule the continuation uses", () => {
+    expect(ruleAfterSeriesEdit({ days_of_week: [1] }, { price: 200 })).toEqual({ price: 200 });
+    expect(ruleAfterSeriesEdit({ days_of_week: [1] }, {}, { from: "2027-01-04T10:00:00Z", to: "2027-01-04T11:30:00Z" })).toEqual({ time: "11:30" });
+    expect(ruleAfterSeriesEdit({ days_of_week: [1, 4] }, {}, { from: "2027-01-04T10:00:00Z", to: "2027-01-05T09:00:00Z" })).toEqual({ time: "09:00", days_of_week: [2, 5] });
+    expect(ruleAfterSeriesEdit({ days_of_week: [1] }, {}, { from: "2027-01-04T10:00:00Z", to: "2027-01-03T10:00:00Z" })).toEqual({ time: "10:00", days_of_week: [7] });
+    expect(ruleAfterSeriesEdit({ days_of_week: [3] }, {}, { from: "2027-01-06T10:00:00Z", to: "2027-01-13T10:00:00Z" })).toEqual({ time: "10:00" });
   });
 });

@@ -20,7 +20,66 @@ export interface SeriesRuleInput {
   end_date?: string;
 }
 
-export function generateRecurringAppointments(rule: any, userId: string) {
+/**
+ * How far ahead an open-ended series is filled in: at least twelve months from
+ * today, and from October the whole of next year as well. The database job
+ * `extend_recurring_series` uses the same rule (`recurring_series_horizon`) to
+ * keep adding the following weeks, so a series never stops at a year's end.
+ */
+export function seriesHorizon(today: Date = new Date()): Date {
+  const y = today.getFullYear(), m = today.getMonth(), d = today.getDate();
+  // Twelve months ahead, clamped to the month's last day (29 Feb → 28 Feb).
+  const lastDay = new Date(Date.UTC(y + 1, m + 1, 0)).getUTCDate();
+  const rolling = new Date(Date.UTC(y + 1, m, Math.min(d, lastDay)));
+  const nextYearEnd = new Date(Date.UTC(y + 1, 11, 31));
+  return m >= 9 && nextYearEnd > rolling ? nextYearEnd : rolling;
+}
+
+/** yyyy-mm-dd of the day before the given moment's (UTC-labelled) calendar day. */
+export function dayBefore(scheduledAt: string): string {
+  const d = new Date(scheduledAt);
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - 1)).toISOString().slice(0, 10);
+}
+
+/**
+ * What the series rule should say after "this and following" / "all" meetings
+ * were changed, so the automatic continuation repeats the new time and values.
+ * `movedTo` is the edited meeting's new start when the series was moved.
+ */
+export function ruleAfterSeriesEdit(
+  rule: { days_of_week?: number[] | null },
+  fields: Record<string, any>,
+  moved?: { from: string; to: string },
+): Record<string, any> {
+  const out: Record<string, any> = {};
+  for (const k of ["client_id", "service_id", "duration_minutes", "price", "notes"]) if (fields[k] !== undefined) out[k] = fields[k];
+  if (moved) {
+    const from = new Date(moved.from), to = new Date(moved.to);
+    out.time = `${String(to.getUTCHours()).padStart(2, "0")}:${String(to.getUTCMinutes()).padStart(2, "0")}`;
+    const dayMs = 86_400_000;
+    const shift = Math.round((Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), to.getUTCDate()) - Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate())) / dayMs);
+    if (shift % 7 !== 0 && rule.days_of_week?.length) {
+      out.days_of_week = [...new Set(rule.days_of_week.map((dow) => ((((dow - 1 + shift) % 7) + 7) % 7) + 1))].sort((a, b) => a - b);
+    }
+  }
+  return out;
+}
+
+/**
+ * Records how far an open-ended series has been filled, so the automatic
+ * continuation starts after it and never re-creates a removed meeting.
+ * Best effort: before the database change is applied the column does not
+ * exist, and the job then falls back to the last existing meeting.
+ */
+export async function markSeriesFilled(db: any, rule: { id: string; end_date?: string | null; start_date: string }, today: Date = new Date()) {
+  if (rule.end_date) return;
+  const [sy, sm, sd] = rule.start_date.split("-").map(Number);
+  const from = new Date(Math.max(new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime(), new Date(sy, sm - 1, sd).getTime()));
+  const until = seriesHorizon(from).toISOString().slice(0, 10);
+  try { await db.from("recurring_rules").update({ generated_until: until }).eq("id", rule.id); } catch { /* column not there yet */ }
+}
+
+export function generateRecurringAppointments(rule: any, userId: string, today: Date = new Date()) {
   const appointments: any[] = [];
   // Parse start_date as UTC to avoid timezone shifts
   const [sy, sm, sd] = (rule.start_date as string).split("-").map(Number);
@@ -28,7 +87,9 @@ export function generateRecurringAppointments(rule: any, userId: string) {
   const endDate = rule.end_date
     ? (() => { const [ey, em, ed] = (rule.end_date as string).split("-").map(Number); return new Date(Date.UTC(ey, em - 1, ed)); })()
     : null;
-  const maxDate = endDate || new Date(Date.UTC(sy, 11, 31)); // default: end of current year
+  // Open-ended series: a rolling horizon, never the end of the starting year.
+  const horizonFrom = new Date(Math.max(new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime(), new Date(sy, sm - 1, sd).getTime()));
+  const maxDate = endDate || seriesHorizon(horizonFrom);
   const daysOfWeek: number[] = rule.days_of_week || [1];
 
   const currentWeekStart = new Date(startDate);
@@ -76,6 +137,8 @@ export interface ConvertToSeriesInput {
   rule: Omit<SeriesRuleInput, "notes">;
   /** Applied to each new meeting row (demo flag). */
   decorate?: (row: any) => any;
+  /** Today, for the open-ended horizon (tests). */
+  today?: Date;
 }
 
 export interface ConvertToSeriesResult {
@@ -125,7 +188,7 @@ export async function convertAppointmentToSeries(db: any, input: ConvertToSeries
     linked = true;
 
     const firstMs = new Date(current.scheduled_at).getTime();
-    const rows = generateRecurringAppointments(ruleRow, userId)
+    const rows = generateRecurringAppointments(ruleRow, userId, input.today)
       .filter((row) => new Date(row.scheduled_at).getTime() !== firstMs)
       .map(decorate);
     if (rows.length > 0) {
@@ -133,6 +196,7 @@ export async function convertAppointmentToSeries(db: any, input: ConvertToSeries
       const { error: insertErr } = await db.from("appointments").insert(rows);
       if (insertErr) throw insertErr;
     }
+    await markSeriesFilled(db, ruleRow, input.today);
     return { ruleId, count: rows.length + 1, alreadySeries: false };
   } catch (error) {
     // Undo: later meetings first, then the link, and only then the rule, so the
