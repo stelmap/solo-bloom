@@ -2514,6 +2514,7 @@ export default {
   "bookingInbox.showPending": "Показать ожидающие",
   "bookingInbox.statusAll": "Все",
   "bookingInbox.statusPending": "Ожидают",
+  "bookingInbox.statusOpen": "Требуют действия",
   "bookingInbox.statusNeedsLinking": "Требуют привязки",
   "bookingInbox.statusConfirmed": "Подтверждены",
   "bookingInbox.statusDeclined": "Отклонены",

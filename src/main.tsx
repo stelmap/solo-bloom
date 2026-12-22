@@ -7,6 +7,8 @@ import { captureReferralFromUrl } from "@/lib/referral";
 import { landingPathLanguage } from '@/lib/landingRoutes';
 import { getStoredLang } from '@/i18n/LanguageContext';
 import { loadLocale } from '@/i18n/translations';
+import { installDomGuard } from '@/lib/domGuard';
+import { RootErrorBoundary } from '@/components/AppErrorBoundary';
 
 // Recover from stale-chunk errors after a deploy (cached index.html points to
 // an old asset hash). Reload once so the browser fetches the fresh index.html.
@@ -61,6 +63,9 @@ window.addEventListener("load", () => {
 });
 
 
+// Page translation and extensions rewrite text nodes; keep React's updates from crashing on them.
+installDomGuard();
+
 // Apply persisted theme before render to avoid flash
 initTheme();
 captureReferralFromUrl();
@@ -73,7 +78,9 @@ const root = document.getElementById('root');
 if (!root) throw new Error('Application root is missing');
 const boot = () => createRoot(root).render(
   <HelmetProvider>
-    <App />
+    <RootErrorBoundary>
+      <App />
+    </RootErrorBoundary>
   </HelmetProvider>
 );
 // Have the remembered language's texts in memory before the first render, so a returning

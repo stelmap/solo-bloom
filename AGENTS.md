@@ -51,4 +51,4 @@
 - Invoice numbers come only from `_next_invoice_number`, never reissued/renumbered; only `_issue_payment_invoice` auto-issues invoices; failures go to invoice_generation_issues, never blocking payment.
 
 - Invoice↔payment splits use invoice_payment_coverage; invoices.income_id stays 1:1, so issued invoices stay unaltered.
-- Recurring unavailable time: days_off rows share series_id; scoped changes only via the series RPCs, so deleted occurrences never regenerate.
+- Recurring unavailable time: days_off share series_id; change only via series RPCs, so deleted occurrences never regenerate.

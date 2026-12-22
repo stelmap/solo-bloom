@@ -2382,6 +2382,7 @@ export default {
   "bookingInbox.showPending": "Afficher en attente",
   "bookingInbox.statusAll": "Toutes",
   "bookingInbox.statusPending": "En attente",
+  "bookingInbox.statusOpen": "À traiter",
   "bookingInbox.statusNeedsLinking": "À associer",
   "bookingInbox.statusConfirmed": "Confirmé",
   "bookingInbox.statusDeclined": "Refusé",

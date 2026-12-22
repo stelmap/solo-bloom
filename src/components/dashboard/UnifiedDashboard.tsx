@@ -206,11 +206,11 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
   const categories = [
     {
       key: "pending", icon: Inbox, tone: "text-destructive bg-destructive/10", title: D.pending, count: pendingRequests.length, sub: D.pendingSub,
-      viewAll: "/booking-inbox?status=pending",
+      viewAll: "/booking-inbox?status=open",
       rows: pendingRequests.map<Row>((r) => ({
         id: r.id, title: r.matched_client_name || [r.first_name, r.last_name].filter(Boolean).join(" "),
         meta: `${shortDate(r.requested_slot_at)}, ${formatScheduledTime(r.requested_slot_at, use12h)}`,
-        onClick: () => onOpenWidget("pending_requests", "/booking-inbox?status=pending"),
+        onClick: () => onOpenWidget("pending_requests", "/booking-inbox?status=open"),
       })),
     },
     {

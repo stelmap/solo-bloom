@@ -2378,6 +2378,7 @@ export default {
   "bookingInbox.showPending": "Ausstehende anzeigen",
   "bookingInbox.statusAll": "Alle",
   "bookingInbox.statusPending": "Ausstehend",
+  "bookingInbox.statusOpen": "Zu bearbeiten",
   "bookingInbox.statusNeedsLinking": "Zuordnung erforderlich",
   "bookingInbox.statusConfirmed": "Bestätigt",
   "bookingInbox.statusDeclined": "Abgelehnt",

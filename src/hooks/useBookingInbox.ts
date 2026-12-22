@@ -32,18 +32,35 @@ export type BookingRequestRow = {
 
 const ACTIONABLE = ["pending", "needs_linking"] as const;
 
+/** Inbox filter for every request still waiting for the practitioner: new ones and ones without a client yet. */
+export const OPEN_REQUESTS = "open";
+
+/** A request waits for the practitioner until it is confirmed or declined, whether or not a client is linked yet. */
+export function isOpenRequest(row: Pick<BookingRequestRow, "status">): boolean {
+  return (ACTIONABLE as readonly string[]).includes(row.status);
+}
+
+export function requestsForFilter<T extends Pick<BookingRequestRow, "status">>(rows: T[], status?: string | null): T[] {
+  if (!status || status === "all") return rows;
+  if (status === OPEN_REQUESTS) return rows.filter(isOpenRequest);
+  return rows.filter((r) => r.status === status);
+}
+
 export function useBookingRequests(status?: string | null) {
   const { user } = useAuth();
   return useQuery({
     queryKey: ["booking-requests", user?.id, status ?? "all"],
     enabled: !!user,
+    // A client can send a request at any moment; do not depend on the live connection alone.
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
     queryFn: async () => {
       const { data, error } = await (supabase as any).rpc("list_session_booking_requests", {
-        p_status: status && status !== "all" ? status : null,
+        p_status: status && status !== "all" && status !== OPEN_REQUESTS ? status : null,
         p_limit: 200,
       });
       if (error) throw error;
-      return (data ?? []) as BookingRequestRow[];
+      return requestsForFilter((data ?? []) as BookingRequestRow[], status);
     },
   });
 }

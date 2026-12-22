@@ -108,7 +108,7 @@ export function useNeedsAttention(monthKey: string = currentMonthKey()) {
       title: `${t("booking.pendingRequests") || "Pending requests"}: ${pendingRequests.length}`,
       sub: t("booking.pendingRequestsSub") || "Review and confirm booking requests",
       widget: "pending_requests",
-      path: "/booking-inbox?status=pending",
+      path: "/booking-inbox?status=open",
     },
     {
       key: "unpaid",

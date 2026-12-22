@@ -19,6 +19,7 @@ import {
   useBookingRequests, useConfirmBookingRequest,
   useDeclineBookingRequest, useLinkBookingRequestClient,
   type BookingRequestRow,
+  OPEN_REQUESTS,
 } from "@/hooks/useBookingInbox";
 import { toast } from "@/hooks/use-toast";
 import { useLanguage } from "@/i18n/LanguageContext";
@@ -72,6 +73,7 @@ export default function BookingInboxPage() {
 
   const STATUS_OPTIONS = [
     { value: "all", label: t("bookingInbox.statusAll") },
+    { value: OPEN_REQUESTS, label: t("bookingInbox.statusOpen") },
     { value: "pending", label: t("bookingInbox.statusPending") },
     { value: "needs_linking", label: t("bookingInbox.statusNeedsLinking") },
     { value: "confirmed", label: t("bookingInbox.statusConfirmed") },
@@ -213,8 +215,8 @@ export default function BookingInboxPage() {
                 {counts.needs_linking > 0 && (counts.needs_linking === 1 ? t("bookingInbox.needLinkingOne") : t("bookingInbox.needLinkingMany", { count: counts.needs_linking }))}
               </span>
             </div>
-            {status !== "pending" && counts.pending > 0 && (
-              <Button size="sm" variant="outline" onClick={() => setStatus("pending")}>
+            {status !== OPEN_REQUESTS && (
+              <Button size="sm" variant="outline" onClick={() => setStatus(OPEN_REQUESTS)}>
                 {t("bookingInbox.showPending")}
               </Button>
             )}

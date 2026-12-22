@@ -9,6 +9,7 @@ import { LanguageProvider } from "@/i18n/LanguageContext";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 
 import { lazy, Suspense, ComponentType, useEffect } from "react";
+import { AppErrorBoundary } from "@/components/AppErrorBoundary";
 import { CookieConsent } from "@/components/CookieConsent";
 import { SupportWidget } from "@/components/support/SupportWidget";
 import { bootConsent } from "@/lib/consent";
@@ -150,6 +151,7 @@ const App = () => {
             <RouteAnalytics />
             <CookieConsent />
             <MobileInstallPrompt />
+            <AppErrorBoundary>
             <Suspense fallback={<PageFallback />}>
               <Routes>
                 <Route path="/" element={<Index />} />
@@ -237,6 +239,7 @@ const App = () => {
                 <Route path="*" element={<NotFound />} />
               </Routes>
             </Suspense>
+            </AppErrorBoundary>
             <SupportWidget />
           </BrowserRouter>
         </TooltipProvider>

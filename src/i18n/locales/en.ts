@@ -2383,6 +2383,7 @@ export default {
   "bookingInbox.showPending": "Show pending",
   "bookingInbox.statusAll": "All",
   "bookingInbox.statusPending": "Pending",
+  "bookingInbox.statusOpen": "Needs action",
   "bookingInbox.statusNeedsLinking": "Needs linking",
   "bookingInbox.statusConfirmed": "Confirmed",
   "bookingInbox.statusDeclined": "Declined",

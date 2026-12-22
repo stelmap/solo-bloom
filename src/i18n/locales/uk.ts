@@ -2383,6 +2383,7 @@ export default {
   "bookingInbox.showPending": "Показати очікувані",
   "bookingInbox.statusAll": "Усі",
   "bookingInbox.statusPending": "Очікують",
+  "bookingInbox.statusOpen": "Потребують дії",
   "bookingInbox.statusNeedsLinking": "Потребує прив'язки",
   "bookingInbox.statusConfirmed": "Підтверджено",
   "bookingInbox.statusDeclined": "Відхилено",

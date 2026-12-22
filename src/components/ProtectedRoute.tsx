@@ -22,7 +22,8 @@ export function ProtectedRoute({ children }: { children: React.ReactNode }) {
   // GDPR: auto sign-out on inactivity (configurable in Settings → Security)
   useIdleTimeout();
   const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
-  useEffect(() => { if (user) void checkIsAdmin().then(setIsAdmin); else setIsAdmin(null); }, [user]);
+  // A failed check counts as "not an admin", so the page never waits on it forever.
+  useEffect(() => { if (user) void checkIsAdmin().then(setIsAdmin, () => setIsAdmin(false)); else setIsAdmin(null); }, [user]);
 
   if (loading) {
     return <div className="min-h-screen bg-background" aria-hidden="true" />;
