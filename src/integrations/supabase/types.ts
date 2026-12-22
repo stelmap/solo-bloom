@@ -3728,6 +3728,7 @@ export type Database = {
           days_of_week: number[]
           duration_minutes: number
           end_date: string | null
+          generated_until: string | null
           id: string
           interval_weeks: number
           notes: string | null
@@ -3746,6 +3747,7 @@ export type Database = {
           days_of_week?: number[]
           duration_minutes?: number
           end_date?: string | null
+          generated_until?: string | null
           id?: string
           interval_weeks?: number
           notes?: string | null
@@ -3763,6 +3765,7 @@ export type Database = {
           days_of_week?: number[]
           duration_minutes?: number
           end_date?: string | null
+          generated_until?: string | null
           id?: string
           interval_weeks?: number
           notes?: string | null
@@ -5808,6 +5811,10 @@ export type Database = {
         Args: { p_include_review?: boolean; p_user_id: string }
         Returns: Json
       }
+      extend_recurring_series: {
+        Args: { p_dry_run?: boolean; p_today?: string; p_user_id?: string }
+        Returns: Json
+      }
       generate_invoice_number:
         | { Args: { p_user_id: string }; Returns: string }
         | {
@@ -6085,6 +6092,7 @@ export type Database = {
         Returns: number
       }
       record_user_activity: { Args: Record<PropertyKey, never>; Returns: Json }
+      recurring_series_horizon: { Args: { p_today: string }; Returns: string }
       regenerate_booking_link_token: {
         Args: Record<PropertyKey, never>
         Returns: string

@@ -44,6 +44,14 @@ insert into t select 'group',    mk((select id from t where k='A'), '{4}', 1, '1
 insert into t select 'preexist', mk((select id from t where k='A'), '{1}', 1, '08:00', '2026-09-07');
 insert into t select 'tenantB',  mk((select id from t where k='B'), '{1}', 1, '10:00', '2026-09-07');
 insert into t select 'blocked',  mk(gen_random_uuid(), '{1}', 1, '10:00', '2026-09-07');
+insert into t select 'holiday',  mk((select id from t where k='A'), '{2}', 1, '17:00', '2026-09-08');
+insert into t select 'longgap',  mk((select id from t where k='A'), '{3}', 1, '17:00', '2026-09-09');
+insert into t values ('C', gen_random_uuid());
+insert into groups(id, user_id, name) select gen_random_uuid(), id, 'Group without Pro' from t where k='C';
+insert into t select 'nopro',    mk((select id from t where k='C'), '{4}', 1, '19:00', '2026-09-10', null, (select g.id from groups g where g.name='Group without Pro'));
+insert into no_pro_owners select id from t where k='C';
+-- holiday: only the last December week cancelled (holiday break), series otherwise alive
+update appointments set status='cancelled' where recurring_rule_id=(select id from t where k='holiday') and scheduled_at::date='2026-12-29';
 insert into blocked_owners select user_id from recurring_rules where id=(select id from t where k='blocked');
 -- stopped: owner deleted "this and following" from 30 Nov (old app: no end date written)
 delete from appointments where recurring_rule_id=(select id from t where k='stopped') and scheduled_at >= '2026-11-30';
@@ -57,7 +65,10 @@ insert into appointments(user_id, client_id, service_id, scheduled_at, recurring
 delete from appointments where recurring_rule_id=(select id from t where k='weekly') and scheduled_at='2026-12-07 10:00+00';
 update appointments set status='cancelled' where recurring_rule_id=(select id from t where k='weekly') and scheduled_at='2026-12-14 10:00+00';
 \i migration.sql
+-- longgap: marked as filled far beyond its last meeting (more than a holiday break is missing)
+update recurring_rules set generated_until='2027-03-31' where id=(select id from t where k='longgap');
 create temp table before as select * from appointments;
+select ok((select generated_until from recurring_rules where id=(select id from t where k='blocked'))='2026-12-31' and (select tgenabled from pg_trigger where tgname='aa_practice_write_access')='O', 'database change succeeds with an owner without access; write-access trigger is on again afterwards');
 
 select ok(recurring_series_horizon('2026-12-22')='2027-12-31', 'horizon on 22 Dec 2026 is 31 Dec 2027 (full next year)');
 select ok(recurring_series_horizon('2027-01-15')='2028-01-15', 'horizon on 15 Jan 2027 is 15 Jan 2028 (12 months)');
@@ -67,7 +78,7 @@ select ok(recurring_series_horizon('2028-02-29')='2029-02-28', 'leap day handled
 -- DRY RUN
 create temp table dry as select extend_recurring_series(true, null, '2026-12-22') j;
 select 'dry-run: ' || j::text from dry;
-select ok((select count(*) from appointments)=(select count(*) from before) and not exists(select 1 from recurring_rules where generated_until > '2026-12-31'), 'dry run writes nothing');
+select ok((select count(*) from appointments)=(select count(*) from before) and not exists(select 1 from recurring_rules where generated_until > '2026-12-31' and id <> (select id from t where k='longgap')), 'dry run writes nothing');
 
 -- REAL RUN
 create temp table run1 as select extend_recurring_series(false, null, '2026-12-22') j;
@@ -84,6 +95,9 @@ select ok(n27('enddate')=0, 'series with a chosen end date is not extended');
 select ok(n27('stopped')=0 and n27('cancelled')=0, 'stopped (deleted or cancelled tail) series are not extended');
 select ok(n27('archived')=0, 'archived client is not extended');
 select ok(n27('moved')=0, 'series whose meetings differ from the rule waits for a decision');
+select ok(n27('holiday')=52 and (select min(scheduled_at) from appointments where recurring_rule_id=(select id from t where k='holiday') and scheduled_at>='2027-01-01')='2027-01-05 17:00+00' and (select count(*) from appointments where recurring_rule_id=(select id from t where k='holiday') and scheduled_at::date='2026-12-29' and status='cancelled')=1 and (select count(*) from appointments where recurring_rule_id=(select id from t where k='holiday') and scheduled_at::date='2026-12-29')=1, 'holiday break: continues from 5 Jan 2027, cancelled 29 Dec stays cancelled and is not re-created');
+select ok(n27('longgap')=0 and (select (j->'not_extended'->>'last_meetings_removed_needs_decision')::int from run1)=1, 'gap longer than a holiday break waits for a decision');
+select ok(n27('nopro')=0 and (select (j->'not_extended'->>'owner_without_group_access')::int from run1)=1, 'group series of an owner without group access is skipped, run does not fail');
 select ok(n27('blocked')=0, 'owner without write access is skipped, run does not fail');
 select ok(n27('preexist')=52 and (select count(*) from appointments where recurring_rule_id=(select id from t where k='preexist') and scheduled_at::date='2027-01-11')=1, 'pre-existing 11 Jan 2027 meeting kept, not duplicated');
 select ok(n27('tenantB')=52 and not exists(select 1 from appointments a join recurring_rules r on r.id=a.recurring_rule_id where a.user_id<>r.user_id or a.client_id<>r.client_id), 'second owner extended; every meeting belongs to its own owner and client');
@@ -104,11 +118,18 @@ update appointments set scheduled_at='2027-03-10 15:00+00' where recurring_rule_
 select extend_recurring_series(false, null, d::date) is not null from generate_series('2026-12-23'::date, '2027-01-05', '1 day') d \g /dev/null
 select ok((select count(*) from appointments where recurring_rule_id=(select id from t where k='weekly') and scheduled_at::date in ('2027-03-01','2027-03-08'))=0, 'deleted and moved 2027 meetings are not brought back by later runs');
 select ok((select max(scheduled_at) from appointments where recurring_rule_id=(select id from t where k='weekly'))='2028-01-03 10:00+00', 'daily runs roll forward: on 5 Jan 2027 the series reaches 3 Jan 2028');
+-- owner regains write access on 6 Jan 2027: series resumes from that day, nothing in the past
+delete from blocked_owners;
 -- a year of daily runs
 select extend_recurring_series(false, null, d::date) is not null from generate_series('2027-01-06'::date, '2028-01-10', '1 day') d \g /dev/null
 select ok((select max(scheduled_at) from appointments where recurring_rule_id=(select id from t where k='weekly'))='2029-01-08 10:00+00', 'after a year of daily runs (to 10 Jan 2028) the series reaches 8 Jan 2029');
 select ok(not exists(select 1 from appointments where recurring_rule_id is not null and id not in (select id from before) group by recurring_rule_id, scheduled_at::date having count(*)>1), 'still no duplicates after 385 runs');
 select ok((select count(*) from (select scheduled_at::date - lag(scheduled_at::date) over (order by scheduled_at) g from appointments where recurring_rule_id=(select id from t where k='biweekly') and scheduled_at>='2027-01-01') x where g is not null and g<>14)=0, 'every-2-weeks rhythm unbroken through 2028');
+select ok((select min(scheduled_at) from appointments where recurring_rule_id=(select id from t where k='blocked') and scheduled_at>='2027-01-01')='2027-01-11 10:00+00', 'access regained on 6 Jan 2027: resumes 11 Jan, the missed 4 Jan is not created in the past');
+-- a series with nothing for over six weeks never restarts on its own
+insert into t select 'lapsed', mk((select id from t where k='A'), '{1}', 1, '07:00', '2026-09-07');
+select extend_recurring_series(false, null, '2028-01-10') \g /dev/null
+select ok((select count(*) from appointments where recurring_rule_id=(select id from t where k='lapsed') and scheduled_at>='2027-01-01')=0, 'series idle for over six weeks is not restarted');
 -- series saved without a watermark (app published before the database change): falls back to its last meeting
 update recurring_rules set generated_until=null where id=(select id from t where k='twodays');
 delete from appointments where recurring_rule_id=(select id from t where k='twodays') and scheduled_at::date='2028-05-02';

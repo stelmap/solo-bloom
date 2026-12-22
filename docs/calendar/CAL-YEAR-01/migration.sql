@@ -1,5 +1,5 @@
 -- CAL-YEAR-01 — open-ended repeating meetings continue past the year's end.
--- PREPARED ONLY: not applied to the live database. Additive; rollback.sql undoes it.
+-- Approved by the owner on 2026-12-22. Additive; rollback.sql undoes it.
 --
 -- 1. recurring_rules.generated_until: how far the automatic continuation has
 --    already filled a series (durable watermark; nothing on or before it is ever
@@ -16,9 +16,14 @@ COMMENT ON COLUMN public.recurring_rules.generated_until IS
 -- Every open-ended series that exists now was filled by the old app exactly to
 -- 31 December of its starting year. Recording that makes the continuation start
 -- on 1 January and never re-create anything earlier. Touches only the new column.
+-- The write-access trigger is switched off for this one statement only (same
+-- transaction, table locked): it would otherwise refuse the rows of owners whose
+-- access has expired, although nothing of theirs is changed.
+ALTER TABLE public.recurring_rules DISABLE TRIGGER aa_practice_write_access;
 UPDATE public.recurring_rules
    SET generated_until = make_date(extract(year FROM start_date)::int, 12, 31)
  WHERE end_date IS NULL AND generated_until IS NULL;
+ALTER TABLE public.recurring_rules ENABLE TRIGGER aa_practice_write_access;
 
 CREATE OR REPLACE FUNCTION public.recurring_series_horizon(p_today date)
 RETURNS date LANGUAGE sql IMMUTABLE SET search_path TO 'public' AS $$
@@ -37,6 +42,7 @@ CREATE OR REPLACE FUNCTION public.extend_recurring_series(
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $fn$
 DECLARE
   c_alive constant text[] := ARRAY['scheduled','confirmed','reminder_sent','completed','no-show'];
+  c_break_days constant int := 42;   -- longest pause (holiday break, access lapse) a series survives
   v_today date := COALESCE(p_today, (now() AT TIME ZONE 'UTC')::date);
   v_horizon date := public.recurring_series_horizon(COALESCE(p_today, (now() AT TIME ZONE 'UTC')::date));
   r public.recurring_rules%ROWTYPE;
@@ -74,28 +80,38 @@ BEGIN
     ELSE
       BEGIN v_time := r.time::time; EXCEPTION WHEN others THEN v_time := NULL; END;
 
-      -- The series must still be alive in its last cycle and look like its rule.
+      -- Last surviving meeting of the series up to the watermark.
+      SELECT max((a.scheduled_at AT TIME ZONE 'UTC')::date) INTO v_tail_last
+        FROM public.appointments a
+       WHERE a.recurring_rule_id = r.id AND a.status = ANY (c_alive)
+         AND (a.scheduled_at AT TIME ZONE 'UTC')::date <= v_wm;
+
+      -- Its last surviving cycle must look like the rule.
       SELECT count(*),
              count(*) FILTER (WHERE v_time IS NULL
                                  OR (a.scheduled_at AT TIME ZONE 'UTC')::time <> v_time
                                  OR NOT (extract(isodow FROM a.scheduled_at AT TIME ZONE 'UTC')::int = ANY (r.days_of_week))
                                  OR a.client_id IS DISTINCT FROM r.client_id),
-             max((a.scheduled_at AT TIME ZONE 'UTC')::date),
              bool_or(a.is_demo),
              count(DISTINCT gs.group_id), count(gs.id), (array_agg(gs.group_id) FILTER (WHERE gs.group_id IS NOT NULL))[1]
-        INTO v_tail_n, v_tail_bad, v_tail_last, v_tail_demo, v_group_n, v_group_rows, v_group_id
+        INTO v_tail_n, v_tail_bad, v_tail_demo, v_group_n, v_group_rows, v_group_id
         FROM public.appointments a
         LEFT JOIN public.group_sessions gs ON gs.appointment_id = a.id
        WHERE a.recurring_rule_id = r.id
          AND a.status = ANY (c_alive)
-         AND (a.scheduled_at AT TIME ZONE 'UTC')::date > v_wm - v_cycle
-         AND (a.scheduled_at AT TIME ZONE 'UTC')::date <= v_wm;
+         AND (a.scheduled_at AT TIME ZONE 'UTC')::date > COALESCE(v_tail_last, v_wm) - v_cycle
+         AND (a.scheduled_at AT TIME ZONE 'UTC')::date <= COALESCE(v_tail_last, v_wm);
 
-      IF v_tail_n = 0 THEN
-        v_reason := CASE WHEN EXISTS (
-            SELECT 1 FROM public.appointments a WHERE a.recurring_rule_id = r.id
-               AND a.status = ANY (c_alive) AND (a.scheduled_at AT TIME ZONE 'UTC')::date >= v_today)
-          THEN 'last_meetings_removed_needs_decision' ELSE 'series_stopped' END;
+      IF v_tail_last IS NULL THEN
+        v_reason := 'series_stopped';
+      ELSIF v_tail_last > v_wm - v_cycle AND v_tail_last < v_today - c_break_days THEN
+        v_reason := 'series_lapsed';                         -- nothing for over 6 weeks: never restart on its own
+      ELSIF v_tail_last <= v_wm - v_cycle AND v_tail_last < v_today THEN
+        v_reason := 'series_stopped';                        -- final meetings removed, nothing from today on
+      ELSIF v_tail_last <= v_wm - v_cycle AND v_wm - v_tail_last > c_break_days THEN
+        v_reason := 'last_meetings_removed_needs_decision';  -- more than a holiday break was removed
+      -- otherwise: alive to the end, or a short break before the watermark (owner decision
+      -- 2026-12-22: a holiday break continues; the skipped meetings are never re-created)
       ELSIF v_tail_demo THEN
         v_reason := 'demo';
       ELSIF v_tail_bad > 0 OR v_group_n > 1 OR (v_group_rows > 0 AND v_group_rows < v_tail_n) THEN
@@ -109,9 +125,14 @@ BEGIN
           IF NOT COALESCE(v_group_ok, false) THEN v_reason := 'group_inactive'; END IF;
         END IF;
         IF v_reason IS NULL THEN
+          -- Same checks as the write-access trigger on appointments and group tables.
           v_state := public.practice_access_state(r.user_id);
-          IF NOT (COALESCE((v_state->>'policy_version')::int, 1) = 1 OR COALESCE((v_state->>'can_write')::boolean, false)) THEN
-            v_reason := 'owner_without_write_access';
+          IF (v_state->>'policy_version')::int IS DISTINCT FROM 1 THEN
+            IF NOT COALESCE((v_state->>'can_write')::boolean, false) THEN
+              v_reason := 'owner_without_write_access';
+            ELSIF v_group_id IS NOT NULL AND NOT COALESCE((v_state->>'has_pro')::boolean, false) THEN
+              v_reason := 'owner_without_group_access';
+            END IF;
           END IF;
         END IF;
       END IF;
@@ -131,7 +152,7 @@ BEGIN
     WHILE v_week <= v_horizon LOOP
       FOREACH v_dow IN ARRAY r.days_of_week LOOP
         v_day := v_week + (v_dow - 1);
-        CONTINUE WHEN v_day <= v_wm OR v_day > v_horizon;
+        CONTINUE WHEN v_day <= v_wm OR v_day > v_horizon OR v_day < v_today;   -- never a past date
         IF EXISTS (SELECT 1 FROM public.appointments a
                     WHERE a.recurring_rule_id = r.id AND (a.scheduled_at AT TIME ZONE 'UTC')::date = v_day) THEN
           n_existing := n_existing + 1;           -- already there (any status): leave it alone

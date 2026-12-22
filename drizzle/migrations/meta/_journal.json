@@ -344,6 +344,13 @@
       "when": 1797532085730,
       "tag": "0048_security_lock_prepayment_functions_and_revisions",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1797974266842,
+      "tag": "0049_cal_year_01_recurring_series_continuation",
+      "breakpoints": true
     }
   ]
 }

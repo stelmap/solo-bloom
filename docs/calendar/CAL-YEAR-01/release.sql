@@ -1,4 +1,4 @@
--- CAL-YEAR-01 release steps, in this order, each only after the owner's approval.
+-- CAL-YEAR-01 release steps. ALL EXECUTED on 2026-12-22 with the owner's approval (see README.md); do not run again.
 -- 1. Publish the app (new series get the rolling limit; ending a series sets an end date).
 -- 2. Apply migration.sql.
 -- 3. Dry run — changes nothing, returns counts only:

@@ -339,3 +339,5 @@ Implementation delegated to the separate “Real interactive product experience�
 - MAIL-01 — manual booking confirmation email failure: code and isolated tests done in Preview (docs/email/MAIL-01.md). Waiting: owner approval to publish and to deploy send-booking-confirmation-email; cause is inferred (sign-in could not be verified), logs for the incident window were gone.
 - MAIL-02 — truthful results for reminder, agreement, decline, cancellation, group decision and review emails: code and isolated tests done in Preview (docs/email/MAIL-02.md). Waiting: owner approval to deploy six email functions, publish. Open ideas: resend button and stored status for declined/cancelled/decision emails (needs approval; stored status needs a database change).
 - AGR-06 (Preview): agreement starter catalogue UA/PL built and tested; waits on publishing and on deploying three agreement functions (owner approval).
+
+- CAL-YEAR-01 (rolled out live 2026-12-22): 3 repeating series are held, each with a single moved meeting — waits on the owner: continue at the series time, or at the moved time. Details in docs/calendar/CAL-YEAR-01/README.md.
