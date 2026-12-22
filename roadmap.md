@@ -341,3 +341,5 @@ Implementation delegated to the separate “Real interactive product experience�
 - AGR-06 (Preview): agreement starter catalogue UA/PL built and tested; waits on publishing and on deploying three agreement functions (owner approval).
 
 - CAL-YEAR-01 (rolled out live 2026-12-22): 3 repeating series are held, each with a single moved meeting — waits on the owner: continue at the series time, or at the moved time. Details in docs/calendar/CAL-YEAR-01/README.md.
+
+- FIN-INCOME-CLIENT-01 (Preview): Client column and whole-period filter/search/sort in Confirmed income done and tested on made-up data; waits on owner approval to publish.

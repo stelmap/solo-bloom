@@ -7,6 +7,7 @@ import { requireActiveSession } from "@/lib/sessionGuard";
 import { useAuth } from "@/contexts/AuthContext";
 import { calculateCapacity } from "@/lib/capacity";
 import { practiceClock, calendarDate } from "@/lib/calendarClock";
+import { INCOME_REGISTRY_SELECT } from "@/lib/incomeRegistry";
 import { fetchAllPages } from "@/lib/fetchAllPages";
 import { ensureGroupSession, withCanonicalGroup } from "@/lib/groupSessionSync";
 import { track } from "@/lib/analytics";
@@ -2042,6 +2043,29 @@ export function useIncome(page = 0, dateFrom?: string, dateTo?: string) {
       if (error) throw error;
       return { data: data ?? [], totalCount: count ?? 0, pageSize: INCOME_PAGE_SIZE };
     },
+    enabled: !!user,
+    staleTime: STALE_MEDIUM,
+  });
+}
+
+// Every confirmed-income row of the period, read page by page in a stable
+// order, so the Income list can filter, search and sort the whole result
+// before splitting it into pages. Owner scope comes from row-level security.
+export function useIncomeRegistry(dateFrom?: string, dateTo?: string) {
+  const { user } = useAuth();
+  return useQuery({
+    queryKey: ["income", user?.id, "registry", dateFrom ?? null, dateTo ?? null],
+    queryFn: () => fetchAllPages<any>((from, to) => {
+      let q = supabase
+        .from("income")
+        .select(INCOME_REGISTRY_SELECT)
+        .order("date", { ascending: false })
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false });
+      if (dateFrom) q = q.gte("date", dateFrom);
+      if (dateTo) q = q.lte("date", dateTo);
+      return q.range(from, to) as any;
+    }),
     enabled: !!user,
     staleTime: STALE_MEDIUM,
   });

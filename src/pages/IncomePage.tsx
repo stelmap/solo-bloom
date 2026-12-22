@@ -9,8 +9,10 @@ import { DatePicker } from "@/components/ui/date-time-picker";
 import { Label } from "@/components/ui/label";
 import { Plus, Trash2, DollarSign, CheckCircle, Download, ArrowLeft, Wallet, CalendarClock, Search as SearchIcon, Users, ArrowUpDown, Clock } from "lucide-react";
 import { downloadCSV } from "@/lib/csvExport";
+import { incomeClient, refineIncome, incomePage, NO_CLIENT, type IncomeSort } from "@/lib/incomeRegistry";
+import { incomeClientText } from "@/i18n/incomeClientText";
 import { Badge } from "@/components/ui/badge";
-import { useIncome, useIncomeSum, useCreateIncome, useDeleteIncome, useExpectedPayments, useMarkExpectedPaymentPaid, useClients, useCompleteFlexiblePrice, useClientCreditBalance, useProfile } from "@/hooks/useData";
+import { useIncomeRegistry, useIncomeSum, useCreateIncome, useDeleteIncome, useExpectedPayments, useMarkExpectedPaymentPaid, useClients, useCompleteFlexiblePrice, useClientCreditBalance, useProfile } from "@/hooks/useData";
 import { FlexiblePriceCompleteDialog } from "@/components/FlexiblePriceCompleteDialog";
 import { useSetOnboardingState } from "@/hooks/useOnboardingJourney";
 
@@ -35,7 +37,7 @@ import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { useCurrency } from "@/hooks/useCurrency";
-import { useSearchParams, useNavigate } from "react-router-dom";
+import { useSearchParams, useNavigate, Link } from "react-router-dom";
 import { startOfWeek, endOfWeek, startOfMonth, endOfMonth, startOfQuarter, endOfQuarter, format, parseISO, isWithinInterval, startOfDay, endOfDay } from "date-fns";
 import { describeError } from "@/lib/errorMessages";
 
@@ -93,11 +95,7 @@ export default function IncomePage() {
   // Reset to first page when filter changes
   useEffect(() => { setPage(0); }, [dateFrom, dateTo]);
 
-  const { data: incomeResult, isLoading } = useIncome(page, dateFrom, dateTo);
-  const income = incomeResult?.data ?? [];
-  const totalCount = incomeResult?.totalCount ?? 0;
-  const pageSize = incomeResult?.pageSize ?? 50;
-  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+  const { data: income = [], isLoading, isError: incomeError } = useIncomeRegistry(dateFrom, dateTo);
   const { data: periodTotal = 0 } = useIncomeSum(dateFrom, dateTo);
   const { data: expectedPayments = [], isLoading: epLoading, error: epError } = useExpectedPayments();
   const { data: profile } = useProfile();
@@ -135,22 +133,27 @@ export default function IncomePage() {
   const [linkedPrefill, setLinkedPrefill] = useState<{ clientId: string; clientName?: string; amount: number; date: string; payment_method: string; comment?: string } | null>(null);
 
   const q = search.trim().toLowerCase();
-  const incomeClientName = (i: any) => i.appointments?.clients?.name || i.clients?.name || "";
+  const ICT = incomeClientText(lang);
+  const describeIncome = (entry: any): string => entry.source === "appointment"
+    ? `${entry.appointments?.clients?.name} — ${entry.appointments?.services?.name}`
+    : localizeIncomeDescription(entry.description, lang) || t("income.manualEntry");
 
-  /** Confirmed income: server-filtered by period, then refined client-side. */
-  const filtered = useMemo(() => {
-    let list = (income as any[]).filter((i) => {
-      if (clientFilter !== "all" && i.client_id !== clientFilter && i.appointments?.clients?.id !== clientFilter) return false;
-      if (!q) return true;
-      return `${incomeClientName(i)} ${i.description || ""}`.toLowerCase().includes(q);
-    });
-    const byDate = (a: any, b: any) => new Date(a.date).getTime() - new Date(b.date).getTime();
-    if (sortKey === "name") list = [...list].sort((a, b) => incomeClientName(a).localeCompare(incomeClientName(b)));
-    else if (sortKey === "amount") list = [...list].sort((a, b) => Number(b.amount) - Number(a.amount));
-    else if (sortKey === "oldest") list = [...list].sort(byDate);
-    else list = [...list].sort((a, b) => byDate(b, a));
-    return list;
-  }, [income, q, clientFilter, sortKey]);
+  /** Confirmed income: the whole period is filtered, searched and sorted, then paged. */
+  const filtered = useMemo(
+    () => refineIncome(income as any[], { search, client: clientFilter, sort: sortKey as IncomeSort, lang, describe: describeIncome }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [income, search, clientFilter, sortKey, lang],
+  );
+  useEffect(() => { setPage(0); }, [search, clientFilter, sortKey]);
+  // A payment opened from elsewhere is shown on whichever page holds it.
+  useEffect(() => {
+    if (!focusIncomeId) return;
+    const at = filtered.findIndex((r: any) => r.id === focusIncomeId);
+    if (at >= 0) setPage(Math.floor(at / 50));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusIncomeId, income]);
+  const paged = incomePage(filtered, page);
+  const refined = !!q || clientFilter !== "all";
 
   const total = periodTotal;
   // Expected payments are NOT limited by a period: the date-range control was
@@ -300,8 +303,8 @@ export default function IncomePage() {
             <div className="flex gap-2">
             <Button variant="outline" onClick={() => {
               downloadCSV("income.csv",
-                [t("csv.header.date"), t("csv.header.amount"), t("csv.header.source"), t("csv.header.description"), pmCopy(lang).label],
-                filtered.map((i: any) => [i.date, String(i.amount), i.source || "", localizeIncomeDescription(i.description, lang), storedMethodLabel(i, t)])
+                [t("csv.header.date"), t("csv.header.client"), t("csv.header.amount"), t("csv.header.source"), t("csv.header.description"), pmCopy(lang).label],
+                filtered.map((i: any) => [i.date, incomeClient(i)?.name || ICT.noClient, String(i.amount), i.source || "", localizeIncomeDescription(i.description, lang), storedMethodLabel(i, t)])
               );
             }}><Download className="h-4 w-4 mr-1" /> {IP.export}</Button>
             <Button onClick={() => setOpen(true)}><Plus className="h-4 w-4 mr-1" /> {IP.addIncome}</Button>
@@ -362,7 +365,7 @@ export default function IncomePage() {
         <div className="rounded-xl border border-border bg-card p-3 flex flex-col lg:flex-row gap-3">
           <div className="relative flex-1">
             <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={IP.searchClient} className="pl-9" />
+            <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={ICT.searchPlaceholder} aria-label={ICT.searchPlaceholder} className="pl-9" />
           </div>
           <Select value={clientFilter} onValueChange={setClientFilter}>
             <SelectTrigger className="lg:w-56">
@@ -373,6 +376,7 @@ export default function IncomePage() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">{IP.allClients}</SelectItem>
+              <SelectItem value={NO_CLIENT}>{ICT.noClient}</SelectItem>
               {(clients as any[]).map((c) => (
                 <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
               ))}
@@ -448,33 +452,45 @@ export default function IncomePage() {
 
 
           <TabsContent value="income">
+            {refined && !isLoading && !incomeError && (
+              <p role="status" className="mb-2 text-sm text-muted-foreground">{ICT.found(filtered.length, (income as any[]).length)}</p>
+            )}
             {isLoading ? (
               <ListSkeleton variant="table" count={8} />
+            ) : incomeError ? (
+              <p role="alert" className="text-destructive text-center py-8">{ICT.loadError}</p>
 
             ) : filtered.length === 0 ? (
               <p className="text-muted-foreground text-center py-8">{t("income.noIncome")}</p>
             ) : (
               <div className="bg-card rounded-xl border border-border overflow-hidden animate-fade-in">
                 <PaymentRegistryTable
-                  labels={[t("common.date"), t("common.description"), t("common.amount"), pmCopy(lang).label, t("common.source")]}
+                  clientColumn
+                  labels={[t("common.date"), ICT.column, t("common.description"), t("common.amount"), pmCopy(lang).label, t("common.source")]}
                   focusId={searchParams.get("incomeId")}
                   onDelete={setDeleteId}
-                  rows={filtered.map((entry: any) => ({
+                  rows={paged.rows.map((entry: any) => { const c = incomeClient(entry); return ({
                     id: entry.id, date: entry.date,
-                    description: entry.source === "appointment" ? `${entry.appointments?.clients?.name} — ${entry.appointments?.services?.name}` : localizeIncomeDescription(entry.description, lang) || t("income.manualEntry"),
+                    client: c ? (
+                      <span className="inline-flex flex-wrap items-center gap-x-1.5">
+                        <Link to={`/clients/${c.id}`} aria-label={ICT.openClient(c.name)} className="text-foreground underline-offset-4 hover:underline focus-visible:underline break-words">{c.name}</Link>
+                        {c.archived && <span className="text-xs font-normal text-muted-foreground">({ICT.archived})</span>}
+                      </span>
+                    ) : <span className="font-normal text-muted-foreground">{ICT.noClient}</span>,
+                    description: describeIncome(entry),
                     amount: `${cs}${Number(entry.amount).toFixed(2)}`, method: storedMethodLabel(entry, t),
                     source: <Badge variant={entry.source === "appointment" ? "default" : "secondary"} className="text-xs">{entry.source === "appointment" ? t("income.appointment") : isPrepaymentDeduction(entry.description) ? (PREPAY_LABEL[lang] ?? PREPAY_LABEL.en) : t("income.manual")}</Badge>,
                     canDelete: entry.source !== "appointment",
-                  }))}
+                  }); })}
                 />
-                {totalPages > 1 && (
+                {paged.totalPages > 1 && (
                   <div className="flex items-center justify-between p-4 border-t border-border">
-                    <p className="text-sm text-muted-foreground">{page * pageSize + 1}–{Math.min((page + 1) * pageSize, totalCount)} / {totalCount}</p>
+                    <p className="text-sm text-muted-foreground">{paged.from}–{paged.to} / {paged.total}</p>
                     <div className="flex gap-2">
-                      <Button variant="outline" size="sm" disabled={page === 0} onClick={() => setPage(p => p - 1)}>
+                      <Button variant="outline" size="sm" disabled={paged.page === 0} onClick={() => setPage(paged.page - 1)}>
                         <ChevronLeft className="h-4 w-4" />
                       </Button>
-                      <Button variant="outline" size="sm" disabled={page >= totalPages - 1} onClick={() => setPage(p => p + 1)}>
+                      <Button variant="outline" size="sm" disabled={paged.page >= paged.totalPages - 1} onClick={() => setPage(paged.page + 1)}>
                         <ChevronRight className="h-4 w-4" />
                       </Button>
                     </div>
