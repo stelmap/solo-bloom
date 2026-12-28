@@ -1,3 +1,4 @@
+import type { EmailLogContext } from '../_shared/email-notice.ts'
 // Decides whether, to whom and what to send when a public group application
 // has been saved. Kept free of network and database imports so it can be
 // tested with stand-ins; index.ts wires the real database and email sender.
@@ -14,9 +15,9 @@ export interface ApplicationRow {
 export interface Deps {
   getApplication(id: string): Promise<ApplicationRow | null>
   getOrganizer(userId: string): Promise<{ email?: string | null; language?: string | null }>
-  send(to: string, options: { idempotencyKey: string; templateData: Record<string, unknown> }): Promise<{ sent: boolean }>
+  send(to: string, options: { idempotencyKey: string; templateData: Record<string, unknown>; log?: EmailLogContext }): Promise<{ sent: boolean }>
   /** Emails the applicant that the application is saved; absent in callers that only notify the organizer. */
-  sendReceipt?(to: string, options: { idempotencyKey: string; templateData: Record<string, unknown> }): Promise<{ sent: boolean }>
+  sendReceipt?(to: string, options: { idempotencyKey: string; templateData: Record<string, unknown>; log?: EmailLogContext }): Promise<{ sent: boolean }>
   now(): number
   logError(code: string): void
 }
@@ -59,6 +60,7 @@ export async function notifyOrganizer(deps: Deps, body: any): Promise<Reply> {
           language: lang ?? (LANGS.includes(fallback ?? '') ? fallback : 'en'),
           name: row.person_name ?? undefined, groupName: row.group_name ?? undefined,
         },
+        log: { event_type: row.status === 'waitlisted' ? 'application_waitlisted' : 'application_received', recipient_role: 'applicant', owner_id: row.user_id, group_id: row.group_id, registration_id: row.id },
       })
       receipt = r?.sent === true ? 'sent' : 'not_sent'
     } catch (_e) {
@@ -80,6 +82,7 @@ export async function notifyOrganizer(deps: Deps, body: any): Promise<Reply> {
         waitlisted: row.status === 'waitlisted',
         url: applicationsLink(row.group_id),
       },
+      log: { event_type: 'organizer_notification', recipient_role: 'organizer', owner_id: row.user_id, group_id: row.group_id, registration_id: row.id },
     })
     return { status: 200, body: { sent: result.sent, ...extra } }
   } catch (_e) {

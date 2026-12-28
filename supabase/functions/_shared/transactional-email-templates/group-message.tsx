@@ -2,6 +2,7 @@
 import * as React from 'npm:react@18.3.1'
 import { Body, Button, Container, Head, Heading, Html, Preview, Text } from 'npm:@react-email/components@0.0.22'
 import type { TemplateEntry } from './registry.ts'
+import { sanitizeEmailHtml } from '../email-html.ts'
 
 type Lang = 'uk' | 'en' | 'pl' | 'de' | 'fr' | 'ru'
 type Kind = 'received' | 'confirmed' | 'rejected' | 'waitlisted' | 'message'
@@ -40,7 +41,7 @@ const S: Record<Lang, Record<Exclude<Kind, 'message'>, [string, string]> & { hi:
     waitlisted: ['Вы в списке ожидания', 'Сейчас мест нет. Мы сообщим, если место освободится.'] },
 }
 
-interface Props { kind?: Kind; language?: string; name?: string; groupName?: string; subject?: string; message?: string; link?: string; instructions?: string }
+interface Props { kind?: Kind; language?: string; name?: string; groupName?: string; subject?: string; message?: string; html?: string; link?: string; instructions?: string }
 const pick = (p: Props) => {
   const s = S[norm(p.language)]
   if (p.kind === 'message' || !p.kind) return { title: p.subject || s.group, body: p.message || '' }
@@ -57,7 +58,9 @@ const Email = (p: Props) => {
           <Heading style={{ fontSize: '22px', color: '#1f2933' }}>{title}</Heading>
           {p.groupName && <Text style={{ color: '#52606d', margin: '0 0 12px' }}>{s.group}: {p.groupName}</Text>}
           {p.name && <Text style={{ color: '#1f2933' }}>{s.hi(p.name)}</Text>}
-          <Text style={{ color: '#1f2933', whiteSpace: 'pre-line', lineHeight: '1.5' }}>{body}</Text>
+          {p.kind === 'message' && p.html
+            ? <div style={{ color: '#1f2933', fontSize: '14px', lineHeight: '1.5' }} dangerouslySetInnerHTML={{ __html: sanitizeEmailHtml(p.html) }} />
+            : <Text style={{ color: '#1f2933', whiteSpace: 'pre-line', lineHeight: '1.5' }}>{body}</Text>}
           {p.kind === 'confirmed' && p.instructions && <Text style={{ color: '#1f2933', whiteSpace: 'pre-line', background: '#fff4ec', padding: '12px', borderRadius: '8px' }}>{p.instructions}</Text>}
           {p.link && <Button href={p.link} style={{ background: '#E8590C', color: '#ffffff', padding: '12px 20px', borderRadius: '8px', fontWeight: 700 }}>{s.open}</Button>}
         </Container>

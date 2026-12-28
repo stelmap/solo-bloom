@@ -3,7 +3,20 @@
 // Replies and log lines carry short codes only: provider and runtime messages
 // can contain addresses, so they never reach the browser or the logs.
 export interface Outcome { status: number; body: Record<string, unknown> }
-export type SendOptions = { idempotencyKey: string; templateData: Record<string, unknown> }
+/**
+ * What an email was, written to the send log so the owner's history can show it.
+ * Every value is derived on the server from stored rows; `subject` only for owner-written messages.
+ */
+export interface EmailLogContext {
+  event_type: 'application_received' | 'participation_confirmed' | 'application_rejected' | 'application_waitlisted' | 'organizer_notification' | 'group_message'
+  recipient_role: 'applicant' | 'participant' | 'organizer'
+  owner_id: string
+  group_id: string
+  registration_id?: string | null
+  client_id?: string | null
+  subject?: string
+}
+export type SendOptions = { idempotencyKey: string; templateData: Record<string, unknown>; log?: EmailLogContext }
 export type Send = (template: string, to: string, options: SendOptions) => Promise<unknown>
 /** Diagnostics only: never pass recipients, names, tokens or provider messages. */
 export type Log = (line: string) => void

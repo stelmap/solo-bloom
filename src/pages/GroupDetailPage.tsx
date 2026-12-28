@@ -493,7 +493,7 @@ export default function GroupDetailPage() {
       />
 
       {/* Attendance Dialog */}
-      <GroupMessageDialog groupId={group.id} open={messageOpen} onOpenChange={setMessageOpen} />
+      <GroupMessageDialog group={group} members={members} open={messageOpen} onOpenChange={setMessageOpen} />
 
       {attendanceSessionId && (
         <GroupAttendanceDialog

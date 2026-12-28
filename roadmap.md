@@ -1,5 +1,9 @@
 # Roadmap
 
+## GROUP-UX-01 application history, participants, message editor — 28 December 2026 (draft only)
+- [x] Built and checked in the draft with example data (docs/groups/GROUP-UX-01/README.md).
+- [ ] Waits on owner: accept the draft (database change 0050), deploy send-group-email and send-group-application-notification, publish — in that order.
+
 ## P0 technical queue — started 28 December 2026 (Preview only; nothing published, deployed or applied)
 - [x] 1 REQ-VIS-01 critical defect: no "confirmed" page text or email without a meeting; database fix prepared and tested locally (docs/booking/REQ-VIS-01-auto-confirm/).
 - [ ] 1 REQ-VIS-01 rest: waits on owner — apply the prepared database fix; deploy the email function; then synthetic end-to-end run request → receipt → calendar → payment once in Income, and Safari/iPhone check.

@@ -351,6 +351,13 @@
       "when": 1797974266842,
       "tag": "0049_cal_year_01_recurring_series_continuation",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1798481275838,
+      "tag": "0050_group_registration_email_history",
+      "breakpoints": true
     }
   ]
 }

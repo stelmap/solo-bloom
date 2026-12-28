@@ -15,6 +15,7 @@ import { useLanguage } from "@/i18n/LanguageContext";
 import { useCurrency } from "@/hooks/useCurrency";
 import { useUpdateGroupMemberPrice } from "@/hooks/useGroups";
 import { groupParticipantsText } from "@/i18n/groupParticipantsText";
+import { groupHistoryText } from "@/i18n/groupHistoryText";
 import { effectiveMemberPrice, filterParticipants, parsePriceInput } from "@/lib/groupParticipants";
 
 export function GroupMembersSection({ group, members, membersLoading, onAdd, onRemove, onOpenApplications }: {
@@ -108,7 +109,7 @@ export function GroupMembersSection({ group, members, membersLoading, onAdd, onR
                   const eff = effectiveMemberPrice(m.price_per_session);
                   return (
                     <TableRow key={m.id}>
-                      <TableCell className="font-medium">{m.clients?.name || "—"}</TableCell>
+                      <TableCell className="font-medium">{m.clients?.name || "—"}{m.clients?.status === "archived" && <Badge variant="outline" className="ml-2 text-xs font-normal">{groupHistoryText(lang).archived}</Badge>}</TableCell>
                       <TableCell className="hidden md:table-cell text-sm text-muted-foreground">
                         {[m.clients?.email, m.clients?.phone].filter(Boolean).join(" · ") || "—"}
                       </TableCell>

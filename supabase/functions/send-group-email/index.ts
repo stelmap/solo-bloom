@@ -2,6 +2,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors'
 import { sendAppEmail } from '../_shared/transactional-email-templates/send-and-log.ts'
 import { handleDecision } from './decision.ts'
+import { handleGroupMessage } from './message.ts'
 
 const LANGS = ['uk', 'en', 'pl', 'de', 'fr', 'ru']
 const clean = (v: unknown, n: number) => typeof v === 'string' ? v.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim().slice(0, n) || undefined : undefined
@@ -26,7 +27,7 @@ Deno.serve(async (req) => {
         // applications reference groups twice (own group and transfer target).
         getRegistration: async (id, userId) => {
           const { data } = await sb.from('group_registrations')
-            .select('id, status, person_name, email, groups!group_registrations_group_id_fkey(name, participant_instructions)')
+            .select('id, status, group_id, person_name, email, groups!group_registrations_group_id_fkey(name, participant_instructions)')
             .eq('id', id).eq('user_id', userId).maybeSingle()
           return (data as any) ?? null
         },
@@ -35,6 +36,25 @@ Deno.serve(async (req) => {
       return json(out.body, out.status)
     }
 
+    // Rich-text message to selected active members of the caller's own group.
+    if (body?.kind === 'group_message') {
+      const out = await handleGroupMessage({
+        log: (line) => console.warn(line),
+        getGroup: async (id, userId) => {
+          const { data } = await sb.from('groups').select('id, name').eq('id', id).eq('user_id', userId).neq('lifecycle_status', 'deleted').maybeSingle()
+          return (data as any) ?? null
+        },
+        getActiveMembers: async (groupId, userId) => {
+          const { data } = await sb.from('group_members').select('client_id, registration_id, clients(name, email, status)')
+            .eq('group_id', groupId).eq('user_id', userId).is('left_at', null).order('joined_at').order('id').limit(1000)
+          return (data ?? []).map((m: any) => ({ client_id: m.client_id, registration_id: m.registration_id, name: m.clients?.name, email: m.clients?.email, archived: !m.clients || m.clients.status === 'archived' }))
+        },
+        send: (template, to, options) => sendAppEmail(template, to, options),
+      }, u.user.id, body, language)
+      return json(out.body, out.status)
+    }
+
+    // Plain-text form kept for pages published before the editor; always all active members.
     if (body?.kind === 'message') {
       const subject = clean(body.subject, 150), message = clean(body.message, 5000), link = httpsLink(body.link)
       if (!subject || !message) return json({ error: 'subject_and_message_required' }, 400)

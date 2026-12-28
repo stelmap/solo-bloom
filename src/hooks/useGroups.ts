@@ -5,6 +5,8 @@ import { useDemoMode, useDemoWriteGuard } from "@/hooks/useDemoWorkspace";
 import { track } from "@/lib/analytics";
 import { fetchAllPages } from "@/lib/fetchAllPages";
 import { ensureGroupSession } from "@/lib/groupSessionSync";
+import { activeGroupMembers } from "@/lib/groupMessage";
+import type { EmailEvent } from "@/lib/groupRegistrationHistory";
 
 const STALE_MEDIUM = 60_000;
 const INVALIDATE_GROUPS = ["groups", "group-detail", "group-members", "group-sessions", "group-attendance", "group-all-attendance", "client-appointments"];
@@ -57,11 +59,13 @@ export function useGroupMembers(groupId: string | undefined) {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("group_members" as any)
-        .select("*, clients(id, name, phone, email)")
+        .select("*, clients(id, name, phone, email, status)")
         .eq("group_id", groupId!)
-        .order("joined_at", { ascending: true });
+        .is("left_at", null)
+        .order("joined_at", { ascending: true }).order("id");
       if (error) throw error;
-      return data as any[];
+      // Only members of this group who are still in it, even if a cached or wider reply arrives.
+      return activeGroupMembers((data ?? []) as any[], groupId!);
     },
     enabled: !!user && !!groupId,
     staleTime: STALE_MEDIUM,
@@ -411,6 +415,14 @@ export function useAddGroupMember() {
   return useMutation({
     mutationFn: async ({ groupId, clientId }: { groupId: string; clientId: string }) => {
       assertCanWrite();
+      // A client who left this group earlier rejoins on the same row; no second link is created.
+      const { data: back, error: backError } = await supabase
+        .from("group_members" as any)
+        .update({ left_at: null })
+        .eq("group_id", groupId).eq("client_id", clientId).not("left_at", "is", null)
+        .select();
+      if (backError) throw backError;
+      if (back && back.length > 0) return back[0];
       const { data, error } = await supabase
         .from("group_members" as any)
         .insert({ group_id: groupId, client_id: clientId, user_id: user!.id })
@@ -511,6 +523,22 @@ export function usePendingGroupApplications() {
   });
 }
 
+/** Email records linked to exactly this application; the database returns them only to its owner. */
+export function useRegistrationEmailEvents(registrationId: string | undefined) {
+  const { user } = useAuth();
+  return useQuery({
+    queryKey: ["group-registration-events", registrationId],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("group_registration_email_events" as any, { p_registration_id: registrationId });
+      if (error) throw error;
+      return (data ?? []) as EmailEvent[];
+    },
+    enabled: !!user && !!registrationId,
+    refetchOnMount: "always",
+    retry: false,
+  });
+}
+
 export function useDecideRegistration() {
   const qc = useQueryClient();
   const assertCanWrite = useDemoWriteGuard();
@@ -521,7 +549,7 @@ export function useDecideRegistration() {
       if (error) throw error;
       return data as { ok: boolean; client_id?: string; reactivated?: boolean } | null;
     },
-    onSuccess: () => ["group-registrations", "group-members", "clients"].forEach(k => qc.invalidateQueries({ queryKey: [k] })),
+    onSuccess: () => ["group-registrations", "group-registration-events", "group-members", "clients"].forEach(k => qc.invalidateQueries({ queryKey: [k] })),
   });
 }
 

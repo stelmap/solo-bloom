@@ -2,7 +2,7 @@
 import { deliver, internalFailure, type Log, type Outcome, type Send } from '../_shared/email-notice.ts'
 
 export interface Registration {
-  id: string; status: string; person_name?: string | null; email: string | null
+  id: string; status: string; group_id: string; person_name?: string | null; email: string | null
   groups?: { name?: string | null; participant_instructions?: string | null } | null
 }
 export interface Deps {
@@ -24,6 +24,10 @@ export async function handleDecision(deps: Deps, userId: string, body: any, lang
     return await deliver(tag, deps.log, () => deps.send('group-message', r.email!, {
       idempotencyKey: `group-reg-${r.id}-${r.status}`,
       templateData: { kind: r.status, language, name: r.person_name, groupName: g?.name, instructions: r.status === 'confirmed' ? g?.participant_instructions : undefined },
+      log: {
+        event_type: r.status === 'confirmed' ? 'participation_confirmed' : r.status === 'rejected' ? 'application_rejected' : 'application_waitlisted',
+        recipient_role: 'applicant', owner_id: userId, group_id: r.group_id, registration_id: r.id,
+      },
     }))
   } catch (e) {
     return internalFailure(tag, deps.log, e)

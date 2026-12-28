@@ -25,6 +25,8 @@ import { requestEmail } from "@/lib/emailOutcome";
 import { emailFailureMessage, emailOutcomeText } from "@/i18n/emailOutcomeText";
 import { useGroups, useGroupRegistrations, useDecideRegistration, useTransferRegistrations, useUpdateGroup } from "@/hooks/useGroups";
 import { format } from "date-fns";
+import { GroupRegistrationHistory } from "@/components/groups/GroupRegistrationHistory";
+import { useQueryClient } from "@tanstack/react-query";
 
 export type GroupSettingsForm = {
   group_type: string; participant_instructions: string; capacity: string; price_amount: string; bill_absent: boolean;
@@ -170,6 +172,7 @@ export function GroupRegistrationsCard({ group, onOpenForm }: { group: any; onOp
   const active = regs.find((r: any) => r.id === activeId) ?? null;
   const published = group.publication_status === "published";
   const fmt = (iso: string) => new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeStyle: "short" }).format(new Date(iso));
+  const qc = useQueryClient();
   const runAct = async (id: string, d: "confirm" | "reject" | "waitlist") => {
     setActionError(null);
     const startedAt = Date.now();
@@ -189,6 +192,8 @@ export function GroupRegistrationsCard({ group, onOpenForm }: { group: any; onOp
       // The decision is already saved; the email is reported separately and never repeats it.
       const email = await requestEmail("send-group-email", { kind: "decision", registrationId: id, language: lang }, { countReply: true });
       if (email.ok === false) toast({ title: emailOutcomeText(lang).decisionNoEmail, description: emailFailureMessage(lang, email.code, "manual"), variant: "destructive" });
+      // The history shows what was recorded for this email, sent or not.
+      qc.invalidateQueries({ queryKey: ["group-registration-events", id] });
     }
   };
 
@@ -214,6 +219,7 @@ export function GroupRegistrationsCard({ group, onOpenForm }: { group: any; onOp
           </div>
         )) : <p className="text-sm text-muted-foreground">{a.noAnswers}</p>}
       </div>
+      <GroupRegistrationHistory registration={active} />
       {actionError && <p role="alert" className="text-sm text-destructive">{actionError}</p>}
       {allowedDecisions(active.status).length > 0 && (
         <div className="flex gap-2 flex-wrap pt-2 border-t border-border">
@@ -328,37 +334,4 @@ export function GroupRegistrationsCard({ group, onOpenForm }: { group: any; onOp
   );
 }
 
-export function GroupMessageDialog({ groupId, open, onOpenChange }: { groupId: string; open: boolean; onOpenChange: (o: boolean) => void }) {
-  const { lang } = useLanguage();
-  const g = groupsText(lang);
-  const { toast } = useToast();
-  const [subject, setSubject] = useState("");
-  const [message, setMessage] = useState("");
-  const [link, setLink] = useState("");
-  const [sending, setSending] = useState(false);
-  const linkOk = !link || /^https:\/\/\S+$/i.test(link.trim());
-  const send = async () => {
-    setSending(true);
-    try {
-      const { data, error } = await supabase.functions.invoke("send-group-email", { body: { kind: "message", groupId, subject, message, link: link.trim() || undefined, language: lang } });
-      if (error || data?.error) throw new Error(data?.error || error?.message);
-      toast({ title: g.sentCount(data?.sent ?? 0) });
-      setSubject(""); setMessage(""); setLink(""); onOpenChange(false);
-    } catch (e: any) { toast({ title: describeError(e.message), variant: "destructive" }); }
-    finally { setSending(false); }
-  };
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader><DialogTitle className="flex items-center gap-2"><Mail className="h-4 w-4" />{g.sendMessage}</DialogTitle></DialogHeader>
-        <div className="space-y-3">
-          <div className="space-y-2"><Label>{g.subject}</Label><Input maxLength={150} value={subject} onChange={e => setSubject(e.target.value)} /></div>
-          <div className="space-y-2"><Label>{g.message}</Label><Textarea rows={5} maxLength={5000} value={message} onChange={e => setMessage(e.target.value)} /></div>
-          <div className="space-y-2"><Label>{g.materialLink}</Label><Input value={link} onChange={e => setLink(e.target.value)} placeholder="https://" />
-            {!linkOk && <p className="text-xs text-destructive">https://</p>}</div>
-          <Button className="w-full" disabled={sending || !subject.trim() || !message.trim() || !linkOk} onClick={send}>{sending ? "…" : g.send}</Button>
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
+export { GroupMessageDialog } from "@/components/groups/GroupMessageDialog";

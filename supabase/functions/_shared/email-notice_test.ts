@@ -76,7 +76,7 @@ async function world(mail: Mail = {}, over: Over = {}) {
       if (!uid) return { status: 401, body: { error: "unauthorized" } }; // index.ts answers this before the handler
       return handleDecision({
         log, getRegistration: async (id, userId) => (id === REG && userId === OWNER
-          ? { id, status: over.status ?? "confirmed", person_name: "Synthetic Applicant", email, groups: { name: "Синтетична група", participant_instructions: "Онлайн" } } : null),
+          ? { id, group_id: "00000000-0000-4000-8000-0000000000aa", status: over.status ?? "confirmed", person_name: "Synthetic Applicant", email, groups: { name: "Синтетична група", participant_instructions: "Онлайн" } } : null),
         send,
       }, uid, { registrationId: REG, ...extra }, "uk");
     },
