@@ -21,7 +21,7 @@ Deno.serve(async (req) => {
       logError: (code) => console.error('[send-group-application-notification]', code),
       getApplication: async (id) => {
         const { data } = await sb.from('group_registrations')
-          .select('id, user_id, group_id, email, status, submitted_at, groups(name, lifecycle_status)')
+          .select('id, user_id, group_id, email, person_name, status, submitted_at, groups!group_registrations_group_id_fkey(name, lifecycle_status)')
           .eq('id', id).maybeSingle()
         if (!data) return null
         const g = (data as any).groups
@@ -35,6 +35,7 @@ Deno.serve(async (req) => {
         return { email: owner?.user?.email, language: profile?.language }
       },
       send: (to, options) => sendAppEmail('group-application-notification', to, options),
+      sendReceipt: (to, options) => sendAppEmail('group-message', to, options),
     }, body)
     return json(reply.body, reply.status)
   } catch (_e) {

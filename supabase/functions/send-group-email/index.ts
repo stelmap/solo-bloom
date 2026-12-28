@@ -22,10 +22,11 @@ Deno.serve(async (req) => {
     if (body?.kind === 'decision') {
       const out = await handleDecision({
         log: (line) => console.warn(line),
-        // RLS: only the owner can read their registration.
+        // RLS: only the owner can read their registration. The relation is named because
+        // applications reference groups twice (own group and transfer target).
         getRegistration: async (id, userId) => {
           const { data } = await sb.from('group_registrations')
-            .select('id, status, person_name, email, groups(name, participant_instructions)')
+            .select('id, status, person_name, email, groups!group_registrations_group_id_fkey(name, participant_instructions)')
             .eq('id', id).eq('user_id', userId).maybeSingle()
           return (data as any) ?? null
         },

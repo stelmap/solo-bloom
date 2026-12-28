@@ -9,12 +9,14 @@ const WINDOW_MS = 10 * 60 * 1000
 
 export interface ApplicationRow {
   id: string; user_id: string; group_id: string; email: string; status: string
-  submitted_at: string; group_name: string | null; group_deleted: boolean
+  submitted_at: string; group_name: string | null; group_deleted: boolean; person_name?: string | null
 }
 export interface Deps {
   getApplication(id: string): Promise<ApplicationRow | null>
   getOrganizer(userId: string): Promise<{ email?: string | null; language?: string | null }>
   send(to: string, options: { idempotencyKey: string; templateData: Record<string, unknown> }): Promise<{ sent: boolean }>
+  /** Emails the applicant that the application is saved; absent in callers that only notify the organizer. */
+  sendReceipt?(to: string, options: { idempotencyKey: string; templateData: Record<string, unknown> }): Promise<{ sent: boolean }>
   now(): number
   logError(code: string): void
 }
@@ -25,6 +27,10 @@ const same = (a: unknown, b: unknown) =>
 
 /** One email per application and recipient: retries reuse this key. */
 export const notificationKey = (applicationId: string) => `group-application-owner-${applicationId}`
+
+/** One receipt per application; a waitlisted receipt shares its key with the waiting-list decision email. */
+export const receiptKey = (applicationId: string, status: string) =>
+  `group-reg-${applicationId}-${status === 'waitlisted' ? 'waitlisted' : 'received'}`
 
 /** Sign-in keeps the destination, so the link opens Groups > Applications only for the group's owner. */
 export const applicationsLink = (groupId: string) =>
@@ -40,9 +46,30 @@ export async function notifyOrganizer(deps: Deps, body: any): Promise<Reply> {
   if (deps.now() - new Date(row.submitted_at).getTime() > WINDOW_MS) return { status: 409, body: { error: 'too_old' } }
   if (row.group_deleted || !['pending', 'waitlisted'].includes(row.status)) return { status: 200, body: { skipped: 'status' } }
 
+  // Receipt for the applicant: stored address only, still-undecided applications only.
+  let receipt: 'sent' | 'not_sent' | 'failed' | undefined
+  if (deps.sendReceipt) {
+    try {
+      const lang = LANGS.includes(body?.language) ? body.language : undefined
+      const fallback = lang ? undefined : (await deps.getOrganizer(row.user_id)).language
+      const r = await deps.sendReceipt(row.email, {
+        idempotencyKey: receiptKey(row.id, row.status),
+        templateData: {
+          kind: row.status === 'waitlisted' ? 'waitlisted' : 'received',
+          language: lang ?? (LANGS.includes(fallback ?? '') ? fallback : 'en'),
+          name: row.person_name ?? undefined, groupName: row.group_name ?? undefined,
+        },
+      })
+      receipt = r?.sent === true ? 'sent' : 'not_sent'
+    } catch (_e) {
+      receipt = 'failed'; deps.logError('receipt_failed')
+    }
+  }
+  const extra = receipt ? { receipt } : {}
+
   // Recipient is always the stored owner of the group, never anything the caller sent.
   const organizer = await deps.getOrganizer(row.user_id)
-  if (!organizer.email) { deps.logError('organizer_email_missing'); return { status: 404, body: { error: 'organizer_email_missing' } } }
+  if (!organizer.email) { deps.logError('organizer_email_missing'); return { status: 404, body: { error: 'organizer_email_missing', ...extra } } }
 
   try {
     const result = await deps.send(organizer.email, {
@@ -54,10 +81,10 @@ export async function notifyOrganizer(deps: Deps, body: any): Promise<Reply> {
         url: applicationsLink(row.group_id),
       },
     })
-    return { status: 200, body: { sent: result.sent } }
+    return { status: 200, body: { sent: result.sent, ...extra } }
   } catch (_e) {
     // The application is already saved; only the email failed. Nothing personal is logged.
     deps.logError('delivery_failed')
-    return { status: 502, body: { error: 'delivery_failed', retry: true } }
+    return { status: 502, body: { error: 'delivery_failed', retry: true, ...extra } }
   }
 }

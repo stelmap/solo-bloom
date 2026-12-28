@@ -1,7 +1,7 @@
 // Organizer notification for a new public group application, exercised with an
 // in-memory application store and a stand-in email sender. Nothing is sent.
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { applicationsLink, notificationKey, notifyOrganizer, type ApplicationRow, type Deps } from "./handler.ts";
+import { applicationsLink, notificationKey, notifyOrganizer, receiptKey, type ApplicationRow, type Deps } from "./handler.ts";
 import { template } from "../_shared/transactional-email-templates/group-application-notification.tsx";
 import { TEMPLATES } from "../_shared/transactional-email-templates/registry.ts";
 import * as React from "npm:react@18.3.1";
@@ -121,4 +121,38 @@ Deno.test("the email is registered, localized in six languages and shows only th
     subjects.add((template.subject as (d: Record<string, unknown>) => string)(data));
   }
   assertEquals(subjects.size, 6);
+});
+
+// GROUP-CONFIRM/MAIL: the applicant gets one receipt once the application is saved.
+function withReceipt(w: ReturnType<typeof world>, fail = false) {
+  const receipts = new Map<string, { to: string; data: Record<string, unknown> }>(); let calls = 0;
+  w.deps.sendReceipt = async (to, o) => { calls++; if (fail) throw new Error("down"); if (!receipts.has(o.idempotencyKey)) receipts.set(o.idempotencyKey, { to, data: o.templateData }); return { sent: true }; };
+  return { receipts, calls: () => calls };
+}
+Deno.test("a saved application sends the applicant one receipt at the stored address, in the page language", async () => {
+  const w = world({ person_name: "Synthetic Person" }); const rc = withReceipt(w);
+  const r = await notifyOrganizer(w.deps, { ...ok, language: "pl" });
+  assertEquals(r, { status: 200, body: { sent: true, receipt: "sent" } });
+  await notifyOrganizer(w.deps, { ...ok, language: "pl" });
+  assertEquals(rc.receipts.size, 1);
+  const mail = rc.receipts.get(receiptKey(APP, "pending"))!;
+  assertEquals(mail.to, "applicant@example.test");
+  assertEquals(mail.data, { kind: "received", language: "pl", name: "Synthetic Person", groupName: "Synthetic group" });
+});
+Deno.test("receipt language falls back to the organizer's; waitlisted applications get the waiting-list text", async () => {
+  const w = world({ status: "waitlisted" }); const rc = withReceipt(w);
+  await notifyOrganizer(w.deps, { ...ok, language: "xx" });
+  const mail = rc.receipts.get(`group-reg-${APP}-waitlisted`)!;
+  assertEquals([mail.data.kind, mail.data.language], ["waitlisted", "uk"]);
+});
+Deno.test("no receipt for a wrong email, an old application or a decided one; a failed receipt does not block the organizer email", async () => {
+  for (const [over, body] of [[{}, { ...ok, email: "other@example.test" }], [{ submitted_at: new Date(NOW - 11 * 60_000).toISOString() }, ok], [{ status: "confirmed" }, ok]] as const) {
+    const w = world(over as Partial<ApplicationRow>); const rc = withReceipt(w);
+    await notifyOrganizer(w.deps, body);
+    assertEquals(rc.calls(), 0);
+  }
+  const w = world(); withReceipt(w, true);
+  const r = await notifyOrganizer(w.deps, ok);
+  assertEquals(r, { status: 200, body: { sent: true, receipt: "failed" } });
+  assert(!JSON.stringify(w.errors).includes("@"));
 });
