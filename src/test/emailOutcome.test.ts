@@ -124,7 +124,7 @@ describe("bulk counts and wording", () => {
   it("has every reason and line in all six languages, without technical words", () => {
     const langs = ["uk", "en", "ru", "pl", "fr", "de"] as const;
     const codes = Object.keys(EMAIL_OUTCOME_TEXT.en.reasons) as EmailFailure[];
-    expect(codes).toHaveLength(11);
+    expect(codes).toHaveLength(12);
     for (const l of langs) {
       const x = EMAIL_OUTCOME_TEXT[l];
       expect(Object.keys(x.reasons).sort()).toEqual([...codes].sort());

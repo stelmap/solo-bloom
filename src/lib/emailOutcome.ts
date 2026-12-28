@@ -7,6 +7,7 @@ export type EmailFailure =
   | "not_found"
   | "no_recipient"
   | "suppressed"
+  | "no_meeting"
   | "skipped"
   | "provider_rejected"
   | "refused"
@@ -41,6 +42,7 @@ export async function readEmailOutcome(reply: { data?: any; error?: any } | null
   if (!error) {
     if (!data || typeof data !== "object") return emailFailure("unexpected_response");
     if (data.sent === true || (opts.countReply && data.sent === 1)) return { ok: true };
+    if (data.sent === false && data.reason === "no_appointment") return emailFailure("no_meeting");
     if (data.sent === false || (opts.countReply && data.sent === 0)) return emailFailure("suppressed", data.reason);
     if (data.skipped === "no_email") return emailFailure("no_recipient");
     if (data.skipped) return emailFailure("skipped", data.skipped);

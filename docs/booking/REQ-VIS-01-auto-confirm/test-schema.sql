@@ -1,0 +1,10 @@
+create extension if not exists pgcrypto;
+create table booking_links(id uuid primary key default gen_random_uuid(), user_id uuid, token text, slug text, is_active bool default true, mode text);
+create table profiles(user_id uuid primary key, default_duration int, timezone text);
+create table booking_availability(user_id uuid, weekday int, start_time time, end_time time, is_enabled bool, session_duration_minutes int, buffer_minutes int, min_notice_hours int);
+create table working_schedule(user_id uuid, day_of_week int, start_time time, end_time time, is_working bool);
+create table days_off(user_id uuid, date date, is_non_working bool, type text, custom_start_time text, custom_end_time text);
+create table clients(id uuid primary key default gen_random_uuid(), user_id uuid, status text, email text, phone text);
+create table services(id uuid primary key default gen_random_uuid(), user_id uuid, price numeric, created_at timestamptz default now());
+create table appointments(id uuid primary key default gen_random_uuid(), user_id uuid, client_id uuid, service_id uuid not null, scheduled_at timestamptz, duration_minutes int, price numeric, status text, notes text);
+create table session_booking_requests(id uuid primary key default gen_random_uuid(), user_id uuid, link_id uuid, client_id uuid, appointment_id uuid, first_name text, last_name text, email text, phone text, comment text, consent_at timestamptz, requested_slot_at timestamptz, duration_minutes int, status text, ip_hash text, created_at timestamptz default now());

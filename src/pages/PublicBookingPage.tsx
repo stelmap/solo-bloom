@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { bookingNeedsApproval, confirmationLacksMeeting } from "@/lib/bookingOutcome";
 import { bookingSlotSummary, bookingSlotTime } from "@/lib/bookingSlotLabel";
 import { originFromParam, recordBookingOrigin, recordPublicPageEvent } from "@/lib/publicPageTracking";
 import { useParams, useSearchParams } from "react-router-dom";
@@ -531,7 +532,8 @@ export default function PublicBookingPage() {
       return;
     }
     const row = Array.isArray(data) ? data[0] : (data as any);
-    setDone({ requiresApproval: !!row?.requires_approval });
+    // Only a request the server marked confirmed is shown as a confirmed meeting.
+    setDone({ requiresApproval: bookingNeedsApproval(row) });
     recordBookingOrigin(row?.request_id, originFromParam(searchParams.get("from")));
 
     // Notify the specialist in the background; never block or fail the booking.
@@ -560,7 +562,7 @@ export default function PublicBookingPage() {
           info?.business_name || info?.display_name || "your specialist";
         const clientName =
           `${parsed.data.first_name}${parsed.data.last_name ? " " + parsed.data.last_name : ""}`.trim() || "Client";
-        await supabase.functions.invoke("send-booking-confirmation-email", {
+        const { data: mail } = await supabase.functions.invoke("send-booking-confirmation-email", {
           body: {
             requestId: row.request_id,
             email: parsed.data.email,
@@ -571,6 +573,8 @@ export default function PublicBookingPage() {
             language: lang,
           },
         });
+        // The server found no meeting behind the confirmation: say "request received".
+        if (confirmationLacksMeeting(mail)) setDone({ requiresApproval: true });
       } catch (e) {
         console.warn("auto-confirm email send failed", e);
       }

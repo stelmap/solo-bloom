@@ -26,7 +26,7 @@ async function world(over: Partial<BookingRequest> = {}, mail: { reject?: { stat
   Deno.env.set("LOVABLE_API_KEY", "test-key"); Deno.env.set("LOVABLE_SEND_URL", `${base}/send`);
   const { sendAppEmail } = await import("../_shared/transactional-email-templates/send-and-log.ts");
   const row: BookingRequest = { id: ID, user_id: OWNER, email: "client@example.test", status: "confirmed",
-    created_at: new Date(Date.now() - 5 * 60_000).toISOString(), requested_slot_at: "2026-12-21T09:00:00Z", duration_minutes: 50, ...over };
+    created_at: new Date(Date.now() - 5 * 60_000).toISOString(), requested_slot_at: "2026-12-21T09:00:00Z", duration_minutes: 50, appointment_id: "33333333-3333-4333-8333-333333333333", ...over };
   const deps: Deps = {
     now: () => Date.now(), log: (l) => lines.push(l),
     getRequest: async (id) => ({ row: id === ID ? row : null }),
@@ -119,5 +119,23 @@ Deno.test("a cancelled booking sends nothing even for its owner", async () => {
   try {
     assertEquals(await run(w, "owner-token"), { status: 200, body: { skipped: "status" } });
     assertEquals(w.attempts.length, 0);
+  } finally { await w.close(); }
+});
+
+Deno.test("REQ-VIS-01: a confirmed request without a meeting gets no confirmation, from the public page or the owner", async () => {
+  const w = await world({ appointment_id: null });
+  try {
+    assertEquals(await run(w, null, { email: "client@example.test" }), { status: 200, body: { sent: false, reason: "no_appointment" } });
+    assertEquals(await run(w, "owner-token"), { status: 200, body: { sent: false, reason: "no_appointment" } });
+    assertEquals(w.attempts.length, 0);
+    assert(w.lines.every((l) => !l.includes("client@example.test")));
+  } finally { await w.close(); }
+});
+
+Deno.test("REQ-VIS-01: a waiting request without a meeting still gets 'request received'", async () => {
+  const w = await world({ status: "needs_linking", appointment_id: null });
+  try {
+    assertEquals(await run(w, null, { email: "client@example.test" }), { status: 200, body: { sent: true } });
+    assertEquals([...w.captured.values()][0].label, "booking-request-received");
   } finally { await w.close(); }
 });

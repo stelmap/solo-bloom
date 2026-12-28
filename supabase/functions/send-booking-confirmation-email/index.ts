@@ -25,7 +25,7 @@ Deno.serve(async (req) => {
     getRequest: async (id) => {
       const { data, error } = await supabase
         .from('session_booking_requests')
-        .select('id, user_id, email, first_name, last_name, status, created_at, requested_slot_at, duration_minutes')
+        .select('id, user_id, email, first_name, last_name, status, created_at, requested_slot_at, duration_minutes, appointment_id')
         .eq('id', id)
         .maybeSingle()
       return { row: (data as BookingRequest | null) ?? null, failed: !!error }

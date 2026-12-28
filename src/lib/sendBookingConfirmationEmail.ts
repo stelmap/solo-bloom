@@ -42,6 +42,7 @@ export async function readConfirmationOutcome(reply: { data?: any; error?: any }
   if (r.code === "not_allowed") return fail("not_owner");
   if (r.code === "refused") return fail("server_error", numeric);
   if (r.code === "no_recipient") return fail("skipped", "no_email");
+  if (r.code === "no_meeting") return fail("skipped", "no_appointment");
   return fail(r.code, numeric);
 }
 

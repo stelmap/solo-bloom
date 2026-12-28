@@ -8,7 +8,7 @@ function setup(opts: { userId?: string; authError?: string; status?: string; age
   const row = {
     id: ID, user_id: 'owner', email: 'client@example.test', status: opts.status ?? 'confirmed',
     created_at: new Date(Date.now() - (opts.ageMs ?? 60 * 60 * 1000)).toISOString(),
-    requested_slot_at: '2026-11-20T10:00:00Z', duration_minutes: 50,
+    requested_slot_at: '2026-11-20T10:00:00Z', duration_minutes: 50, appointment_id: 'meeting-1',
   };
   const logs: string[] = [];
   const send = vi.fn(opts.send ?? (async () => ({ sent: true as const })));

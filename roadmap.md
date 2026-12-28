@@ -1,5 +1,15 @@
 # Roadmap
 
+## P0 technical queue — started 28 December 2026 (Preview only; nothing published, deployed or applied)
+- [x] 1 REQ-VIS-01 critical defect: no "confirmed" page text or email without a meeting; database fix prepared and tested locally (docs/booking/REQ-VIS-01-auto-confirm/).
+- [ ] 1 REQ-VIS-01 rest: waits on owner — apply the prepared database fix; deploy the email function; then synthetic end-to-end run request → receipt → calendar → payment once in Income, and Safari/iPhone check.
+- [ ] 2 BIL-LEGACY: queued. Admin labels/source/expiry and paid-customer counts in Preview first; access-code mechanism design only (needs owner approval).
+- [ ] 3 ANA-PROD-01: queued. Page still reads at most 5,000 rows twice; plan in docs/analytics/ANA-PROD-01-plan.md; server aggregates need a database change (approval).
+- [ ] 4 Training hours: queued, nothing exists (Supervision page is a different feature). Needs a new table + private file storage (approval), plan tier decision, legal basis check.
+- [ ] 5 Documentation retention: queued, design document only; no deletion or GDPR workflow change.
+- [ ] 6 SEO-01: queued. Stage 1 audit of 3 consented profile addresses (owner to name them); sitemap is a static file with one profile.
+- Held, not part of this queue: OPT-01 / OPT-01-R, CHILD, P1/P2.
+
 ## CHILD Child & Guardian Management — plan approved 21 December 2026 (nothing built or applied)
 - [x] WP 0: discovery, plan and estimates in docs/children/CHILD-00-discovery-and-plan.md; MVP database change and rollback prepared in docs/children/ (not applied).
 - [ ] WP 1–5 (MVP: child flag, guardians, meeting subtype, display, parent-meeting alert): waits on owner's go to apply the database change (it reaches the live database) and on the ten decisions (defaults listed in the plan).

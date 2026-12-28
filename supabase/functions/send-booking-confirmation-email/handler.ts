@@ -6,6 +6,7 @@ import { formatSlot, googleCalendarUrl, isLang } from '../_shared/meeting-email-
 export interface BookingRequest {
   id: string; user_id: string; email: string | null; status: string
   created_at: string; requested_slot_at: string; duration_minutes?: number | null
+  appointment_id?: string | null
 }
 export type SendResult = { sent: true } | { sent: false; reason: string }
 export interface Deps {
@@ -70,6 +71,13 @@ export async function handleConfirmation(deps: Deps, authHeader: string | null, 
       return { status: 401, body: { error: 'owner_auth_required' } }
     }
     if (!['pending', 'confirmed', 'needs_linking'].includes(request.status)) return { status: 200, body: { skipped: 'status' } }
+
+    // A confirmation promises a meeting. A request marked confirmed with no
+    // meeting behind it (automatic mode, practice without a service) gets none.
+    if (request.status === 'confirmed' && !request.appointment_id) {
+      deps.log(`${tag} not_sent reason=no_appointment`)
+      return { status: 200, body: { sent: false, reason: 'no_appointment' } }
+    }
 
     const ownerLang = await deps.ownerLanguage(request.user_id)
     const reqLang = isLang(body?.language) ? body.language : (isLang(ownerLang) ? ownerLang : 'en')
