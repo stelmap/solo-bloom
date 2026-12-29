@@ -1,5 +1,9 @@
 # Roadmap
 
+## PAY-EDIT-01 edit a recorded payment before completion — 29 December 2026 (draft only)
+- Done in this draft: recorded payments listed on the card of a not-yet-completed meeting, "Change payment" edits that one payment; rule tests 12/12, 26 scenario checks on example data.
+- Waits on owner: invoice rule (edit after warning, as built — or block until invoice corrections exist); whether completed/cancelled meetings should move to the same editor; whether to make the save one database transaction (needs a database change).
+
 ## GROUP-UX-01 application history, participants, message editor — 28 December 2026 (draft only)
 - [x] Built and checked in the draft with example data (docs/groups/GROUP-UX-01/README.md).
 - [ ] Waits on owner: accept the draft (database change 0050), deploy send-group-email and send-group-application-notification, publish — in that order.

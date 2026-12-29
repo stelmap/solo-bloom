@@ -52,6 +52,9 @@ import { supabase } from "@/integrations/supabase/client";
 import { useGroupAttendance, useUpdateAttendance, useGroup, useGroupMembers, useCompleteGroupSession, useGroupSessionPayments, useUpdateSupervisionParticipation } from "@/hooks/useGroups";
 import { groupsText } from "@/i18n/groupsExtra";
 import { PaymentEditDialog } from "@/components/PaymentEditDialog";
+import { SessionReceiptEditDialog } from "@/components/payments/SessionReceiptEditDialog";
+import { useSessionReceipts } from "@/hooks/useSessionReceiptEdit";
+import { sessionReceiptText } from "@/i18n/sessionReceiptText";
 import { FlexiblePriceCompleteDialog } from "@/components/FlexiblePriceCompleteDialog";
 import { showsFlexibleLabel } from "@/lib/flexiblePrice";
 import { SessionNotesDialog } from "@/components/SessionNotesDialog";
@@ -99,6 +102,8 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
   const [flexDialogOpen, setFlexDialogOpen] = useState(false);
   const { data: clientCredit = 0 } = useClientCreditBalance(apt?.client_id);
   const { data: existingAllocations = [] } = useAppointmentAllocations(apt?.id);
+  // Receipts already recorded for a meeting that is not closed yet: each can be reopened and edited.
+  const { data: sessionReceipts = [] } = useSessionReceipts(apt?.id, !!apt && ["scheduled", "confirmed", "reminder_sent"].includes(apt.status));
   const { data: clientDebtData } = useClientDebt(apt?.client_id);
   const clientDebt = Number(clientDebtData?.total ?? 0);
 
@@ -183,6 +188,7 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
   const [reopenOpen, setReopenOpen] = useState(false);
   const [registerOpen, setRegisterOpen] = useState(false);
   const [paymentEditOpen, setPaymentEditOpen] = useState(false);
+  const [receiptEditId, setReceiptEditId] = useState<string | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelKind, setCancelKind] = useState<CancelKind | null>(null);
   const [tab, setTab] = useState("session");
@@ -862,6 +868,8 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
   const showRecordFee = !isGroupSession && !!apt.client_id && view.kind === "cancel_fee_due";
   // Group money is per participant, so the single-payment correction is not offered for group meetings.
   const showEditPayment = !isActive && !isGroupSession && pay.paid > 0.001;
+  const RT = sessionReceiptText(lang);
+  const showReceipts = isActive && !isGroupSession && sessionReceipts.length > 0;
   const completing = completeAppointment.isPending || completeFromPrepayment.isPending ||
     completeFlexible.isPending || completeGroupSession.isPending || prepaidBusy;
   const completeMeeting = async () => {
@@ -1058,6 +1066,32 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
                       )}
                     </CollapsibleContent>
                   </Collapsible>
+                )}
+
+                {showReceipts && (
+                  <div data-testid="session-receipts" className="mt-3 space-y-2 border-t border-border pt-3">
+                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{RT.listTitle}</p>
+                    {sessionReceipts.map((r) => (
+                      <div key={r.incomeId} data-testid="session-receipt" className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-sm">
+                        <div className="min-w-0">
+                          <p className="font-medium text-foreground">
+                            <span className="tabular-nums">{money(Number(r.income.amount))}</span>
+                            <span className="font-normal text-muted-foreground"> · {format(new Date(`${r.income.date}T00:00:00`), "PP", { locale: dateLocale })} · {storedMethodLabel(r.income, t as any)}</span>
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            {[
+                              r.income.status !== "confirmed" ? r.income.status : null,
+                              Math.abs(r.allocated - Number(r.income.amount)) > 0.001 ? RT.allocatedHere.replace("{amount}", money(r.allocated)) : null,
+                              r.invoiceNumber ? RT.invoice.replace("{n}", r.invoiceNumber) : null,
+                            ].filter(Boolean).join(" · ")}
+                          </p>
+                        </div>
+                        <Button size="sm" variant="outline" data-testid="change-receipt" onClick={() => setReceiptEditId(r.incomeId)}>
+                          <Pencil className="h-3.5 w-3.5 mr-1.5" /> {r.legacy || r.income.status !== "confirmed" ? RT.open : RT.change}
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
                 )}
 
                 {(canRegisterPayment || showRecordFee || showEditPayment || (isActive && isGroupSession)) && (
@@ -1871,6 +1905,16 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
         intent={feeRecord ? "record" : "edit"}
         onSaved={() => { if (feeRecord) onOpenChange(false); }}
         title={feeRecord ? `${MC.registerPayment} · ${MC.cancelFee}` : undefined}
+      />
+
+      {/* One recorded receipt of a meeting that is not closed: edit it in place, the meeting stays as it is. */}
+      <SessionReceiptEditDialog
+        open={!!receiptEditId}
+        onOpenChange={(o) => { if (!o) setReceiptEditId(null); }}
+        incomeId={receiptEditId}
+        appointmentId={apt.id}
+        contextLabel={`${apt.clients?.name ?? "—"} · ${format(new Date(apt.scheduled_at), "EEE, MMM d, yyyy", { locale: dateLocale })} · ${fmtTime(apt.scheduled_at)}`}
+        onSaved={() => toast({ title: RT.saved })}
       />
 
       <SessionNotesDialog
