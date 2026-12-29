@@ -54,7 +54,7 @@ export function incomeProgress(received: number, expected: number): number | nul
  * those come from the income and expected-payment ledgers, not from this sum.
  */
 export function plannedMonthIncome(
-  monthAppointments: Array<{ status?: string | null; price?: number | string | null; service_id?: string | null }>,
+  monthAppointments: Array<{ status?: string | null; price?: number | string | null; service_id?: string | null; payment_status?: string | null }>,
   services: Array<{ id: string; price?: number | string | null }> = [],
 ): number {
   const servicePrice = new Map(services.map((s) => [s.id, Number(s.price ?? 0)]));
