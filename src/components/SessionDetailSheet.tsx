@@ -60,6 +60,7 @@ import { showsFlexibleLabel } from "@/lib/flexiblePrice";
 import { SessionNotesDialog } from "@/components/SessionNotesDialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Checkbox } from "@/components/ui/checkbox";
+import { clientChangeBlock, clientChangeBlockText, priceAfterServiceChange, recurringScopeAllowed, meetingEditCopy, type ClientChangeBlock } from "@/lib/meetingCard";
 import { describeError } from "@/lib/errorMessages";
 import { requestEmail } from "@/lib/emailOutcome";
 import { emailFailureMessage } from "@/i18n/emailOutcomeText";
@@ -222,6 +223,8 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
 
 
   // Edit form
+  const [editFocus, setEditFocus] = useState<null | "client" | "service">(null);
+  const [priceKept, setPriceKept] = useState(false);
   const [editForm, setEditForm] = useState({ client_id: "", service_id: "", date: "", time: "", duration_minutes: "60", notes: "", price: 0, days_of_week: [1] as number[], interval_weeks: 1, price_override_reason: "" });
 
   // Completion (group participant billing) form
@@ -238,6 +241,17 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
       setMode("view");
     }
   }, [apt?.id, apt?.notes]);
+
+  // Opened from the pencil beside Client or Service: put the cursor on that field.
+  useEffect(() => {
+    if (mode !== "edit" || !editFocus) return;
+    const id = requestAnimationFrame(() => {
+      const el = document.getElementById(editFocus === "client" ? "edit-meeting-client" : "edit-meeting-service");
+      (editFocus === "client" ? el?.querySelector("button") : el)?.focus();
+      el?.scrollIntoView({ block: "nearest" });
+    });
+    return () => cancelAnimationFrame(id);
+  }, [mode, editFocus]);
 
   // Group billing data — must be before early return
   const isGroupSession = !!apt?.group_session_id;
@@ -457,7 +471,9 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
     }
   };
 
-  const openEdit = async () => {
+  const openEdit = async (focus?: "client" | "service") => {
+    setEditFocus(focus === "client" || focus === "service" ? focus : null);
+    setPriceKept(false);
     const d = new Date(apt.scheduled_at);
     const yyyy = d.getUTCFullYear();
     const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
@@ -491,6 +507,14 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
     if (parseMeetingDuration(editForm.duration_minutes) === null) {
       toast({ title: t("common.error"), description: t("errors.validation.required"), variant: "destructive" });
       return;
+    }
+    if (clientChanged) {
+      // Money, notes and participants never follow a meeting to another client.
+      const block = clientLock ?? (await linkedRecordsBlock());
+      if (block) {
+        toast({ title: t("common.error"), description: clientChangeBlockText(block, ME), variant: "destructive" });
+        return;
+      }
     }
     if (apt.recurring_rule_id) {
       setRecurEditScopeOpen(true);
@@ -538,6 +562,24 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
     }
   };
 
+  /** Fresh check at save time for records tied to this meeting that the card has not loaded. */
+  const linkedRecordsBlock = async (): Promise<ClientChangeBlock | null> => {
+    const count = async (table: string) => {
+      const { count: n, error } = await (supabase as any).from(table).select("id", { count: "exact", head: true }).eq("appointment_id", apt.id);
+      if (error) throw error;
+      return Number(n || 0);
+    };
+    try {
+      const [income, alloc, invoices, ledger, notes, clientNotes] = await Promise.all(
+        ["income", "income_session_allocations", "invoices", "session_prepayment_ledger", "session_notes", "client_notes"].map(count));
+      if (income + alloc + invoices + ledger > 0) return "payment";
+      if (notes + clientNotes > 0) return "notes";
+      return null;
+    } catch {
+      return "payment"; // could not verify: refuse rather than risk moving money
+    }
+  };
+
   /** The ordinary edit of one meeting (unchanged): fields, then the price-change record. */
   const saveSingleEdit = async () => {
     {
@@ -555,7 +597,7 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
 
       if (priceChanged) {
         await createPriceChange.mutateAsync({
-          client_id: apt.client_id,
+          client_id: editForm.client_id || apt.client_id,
           appointment_id: apt.id,
           old_price: Number(apt.price),
           new_price: editForm.price,
@@ -567,6 +609,7 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
   };
 
   const handleRecurringEdit = async (scope: "this" | "following" | "all") => {
+    if (!recurringScopeAllowed(scope, clientChanged)) return;
     try {
       const service = services.find(s => s.id === editForm.service_id);
       const newScheduled = new Date(`${editForm.date}T${editForm.time}:00Z`);
@@ -814,6 +857,10 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
   const pay = meetingPaymentSummary({
     status: apt.status, paymentStatus: apt.payment_status, price: sessionPrice, allocated: alreadyAllocated,
   });
+  const ME = meetingEditCopy(lang);
+  const hasLinkedPayment = pay.paid > 0 || (existingAllocations ?? []).some((r: any) => Number(r.allocated_amount || 0) > 0);
+  const clientLock = clientChangeBlock({ isGroup: isGroupSession, status: apt.status, hasPayment: hasLinkedPayment, hasNotes: !!currentNotes });
+  const clientChanged = mode === "edit" && editForm.client_id !== apt.client_id;
   const view = sessionPaymentView({
     status: apt.status, paymentStatus: apt.payment_status, price: sessionPrice, allocated: alreadyAllocated,
     creditBalance: Number(clientCredit), route,
@@ -1384,32 +1431,46 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
                 ) : (
                   <div className="flex justify-between">
                     <span className="flex items-center gap-2.5 text-muted-foreground"><User className="h-4 w-4" />{t("calendar.client")}</span>
+                    <span className="flex min-w-0 items-center justify-end gap-1">
                     {apt.client_id ? (
                       <button
                         type="button"
+                        title={ME.openClient}
                         onClick={() => goTo(`/clients/${apt.client_id}`)}
-                        className="font-medium text-primary hover:underline text-right"
+                        className="min-w-0 break-words font-medium text-primary hover:underline text-right"
                       >
                         {apt.clients?.name}
                       </button>
                     ) : (
-                      <span className="font-medium text-foreground">{apt.clients?.name}</span>
+                      <span className="font-medium text-foreground">{apt.clients?.name || "—"}</span>
                     )}
+                      <Button type="button" variant="ghost" size="icon" data-testid="edit-client" className="h-8 w-8 shrink-0 text-muted-foreground"
+                        aria-label={ME.changeClient} title={ME.changeClient} onClick={() => openEdit("client")}>
+                        <Pencil className="h-3.5 w-3.5" />
+                      </Button>
+                    </span>
                   </div>
                 )}
                 <div className="flex justify-between">
                   <span className="flex items-center gap-2.5 text-muted-foreground"><Tag className="h-4 w-4" />{t("calendar.service")}</span>
+                  <span className="flex min-w-0 items-center justify-end gap-1">
                   {apt.services?.name ? (
                     <button
                       type="button"
+                      title={ME.openServices}
                       onClick={() => goTo(`/services`)}
-                      className="font-medium text-foreground hover:underline text-right"
+                      className="min-w-0 break-words font-medium text-foreground hover:underline text-right"
                     >
                       {apt.services.name}
                     </button>
                   ) : (
                     <span className="font-medium text-foreground">—</span>
                   )}
+                    <Button type="button" variant="ghost" size="icon" data-testid="edit-service" className="h-8 w-8 shrink-0 text-muted-foreground"
+                      aria-label={ME.changeService} title={ME.changeService} onClick={() => openEdit("service")}>
+                      <Pencil className="h-3.5 w-3.5" />
+                    </Button>
+                  </span>
                 </div>
 
                 <div className="flex justify-between">
@@ -1470,7 +1531,7 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
                 )}
                 </div>
                 <div className="mt-4 flex flex-wrap gap-2 border-t border-border pt-3">
-                  <Button variant="outline" size="sm" onClick={openEdit}>
+                  <Button variant="outline" size="sm" onClick={() => openEdit()}>
                     <Pencil className="h-3.5 w-3.5 mr-1.5" /> {MC.editReschedule}
                   </Button>
                   {isActive && canSendReminder && clientRequiresConfirmation && (
@@ -1613,19 +1674,33 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
             <div className="space-y-4">
               <div className="space-y-2">
                 <Label>{t("calendar.client")} *</Label>
-                <ClientPicker
-                  clients={(clients as any[]).filter((c: any) => c.status !== "archived" || c.id === editForm.client_id)}
-                  value={editForm.client_id}
-                  onChange={v => setEditForm(f => ({ ...f, client_id: v }))}
-                />
+                {clientLock ? (
+                  <div id="edit-meeting-client" data-testid="client-locked" className="space-y-1">
+                    <p className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm font-medium text-foreground">
+                      {isGroupSession ? (groupName || "—") : (apt.clients?.name || "—")}
+                    </p>
+                    <p className="text-xs text-muted-foreground">{clientChangeBlockText(clientLock, ME)}</p>
+                  </div>
+                ) : (
+                  <div id="edit-meeting-client">
+                    <ClientPicker
+                      clients={(clients as any[]).filter((c: any) => c.status !== "archived" || c.id === editForm.client_id)}
+                      value={editForm.client_id}
+                      onChange={v => setEditForm(f => ({ ...f, client_id: v }))}
+                    />
+                  </div>
+                )}
               </div>
               <div className="space-y-2">
                 <Label>{t("calendar.service")} *</Label>
                 <Select value={editForm.service_id} onValueChange={v => {
                   const svc = services.find(s => s.id === v);
-                  setEditForm(f => ({ ...f, service_id: v, duration_minutes: serviceMeetingDuration(svc), price: Number(svc?.price ?? f.price) }));
+                  const next = priceAfterServiceChange({ currentPrice: editForm.price, servicePrice: svc?.price,
+                    hasOverride: !!(apt as any).price_override_reason, hasPayment: hasLinkedPayment });
+                  setPriceKept(next.kept);
+                  setEditForm(f => ({ ...f, service_id: v, duration_minutes: serviceMeetingDuration(svc), price: next.price }));
                 }}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectTrigger id="edit-meeting-service"><SelectValue /></SelectTrigger>
                   <SelectContent>{services.map(s => <SelectItem key={s.id} value={s.id}>{s.name} — {cs}{Number(s.price).toFixed(0)}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
@@ -1649,6 +1724,9 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
                 <Label>{t("calendar.price")} ({cs})</Label>
                 <Input type="number" step="0.01" value={editForm.price} onChange={e => setEditForm(f => ({ ...f, price: parseFloat(e.target.value) || 0 }))} />
               </div>
+              {priceKept && editForm.price === Number(apt.price) && (
+                <p data-testid="price-kept" className="text-xs text-muted-foreground">{ME.priceKept.replace("{amount}", `${cs}${Number(editForm.price).toFixed(2)}`)}</p>
+              )}
               {editForm.price !== Number(apt.price) && (
                 <div className="space-y-2">
                   <Label>{t("pricing.overrideReason")}</Label>
@@ -1847,8 +1925,9 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
           <DialogHeader><DialogTitle>{t("recurring.editScope")}</DialogTitle></DialogHeader>
           <div className="space-y-2">
             <Button variant="outline" className="w-full justify-start" onClick={() => handleRecurringEdit("this")}>{t("recurring.thisOnly")}</Button>
-            <Button variant="outline" className="w-full justify-start" onClick={() => handleRecurringEdit("following")}>{t("recurring.thisAndFollowing")}</Button>
-            <Button variant="outline" className="w-full justify-start" onClick={() => handleRecurringEdit("all")}>{t("recurring.allInSeries")}</Button>
+            <Button variant="outline" className="w-full justify-start" disabled={clientChanged} onClick={() => handleRecurringEdit("following")}>{t("recurring.thisAndFollowing")}</Button>
+            <Button variant="outline" className="w-full justify-start" disabled={clientChanged} onClick={() => handleRecurringEdit("all")}>{t("recurring.allInSeries")}</Button>
+            {clientChanged && <p className="text-xs text-muted-foreground">{ME.seriesClientOnly}</p>}
           </div>
         </DialogContent>
       </Dialog>

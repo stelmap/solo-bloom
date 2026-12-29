@@ -692,3 +692,114 @@ export function reminderSavePatch(sent: boolean, askedToConfirm: boolean): { sta
   if (sent !== true) return null;
   return askedToConfirm ? { status: "reminder_sent", confirmation_status: "pending" } : { status: "reminder_sent" };
 }
+
+// ── SESSION-EDIT-01: correcting the client or service of an existing meeting ──
+
+export type ClientChangeBlock = "group" | "closed" | "payment" | "notes";
+
+/**
+ * Whether the client of one existing meeting may be changed in place. Money, private notes and
+ * group participants never follow a meeting to another person: the owner first reopens the
+ * meeting, removes the payment or the note, then corrects the client. Returns the first reason.
+ */
+export function clientChangeBlock(i: { isGroup: boolean; status?: string | null; hasPayment: boolean; hasNotes: boolean }): ClientChangeBlock | null {
+  if (i.isGroup) return "group";
+  if (!isActiveMeeting(i.status)) return "closed";
+  if (i.hasPayment) return "payment";
+  if (i.hasNotes) return "notes";
+  return null;
+}
+
+/**
+ * Price shown in the edit form after another service is picked: the service's default (existing
+ * behaviour), except that a manually overridden price or a meeting with money already linked keeps
+ * its price until the owner changes it by hand.
+ */
+export function priceAfterServiceChange(i: { currentPrice: number; servicePrice?: number | null; hasOverride: boolean; hasPayment: boolean }): { price: number; kept: boolean } {
+  const next = i.servicePrice == null ? i.currentPrice : Number(i.servicePrice);
+  if ((i.hasOverride || i.hasPayment) && next !== i.currentPrice) return { price: i.currentPrice, kept: true };
+  return { price: next, kept: false };
+}
+
+/** A client change on a repeating meeting applies to that one meeting only; other meetings of the series may carry payments or notes. */
+export const recurringScopeAllowed = (scope: "this" | "following" | "all", clientChanged: boolean) => scope === "this" || !clientChanged;
+
+const EDIT_EN = {
+  changeClient: "Change client",
+  changeService: "Change service",
+  openClient: "Open client card",
+  openServices: "Open services",
+  blockGroup: "Participants of a group meeting are changed in Attendance or in the group.",
+  blockClosed: "This meeting is already closed. Reopen it first, then change the client.",
+  blockPayment: "A payment or invoice is linked to this meeting. Remove or correct the payment first — it is never moved to another client.",
+  blockNotes: "This meeting has private notes. Delete or move the notes first — they are never moved to another client.",
+  priceKept: "The price was kept ({amount}) because it was set manually or a payment is linked. Change it here if needed.",
+  seriesClientOnly: "A client change applies to this meeting only.",
+};
+export type MeetingEditCopy = typeof EDIT_EN;
+const EDIT: Record<string, MeetingEditCopy> = {
+  en: EDIT_EN,
+  uk: {
+    changeClient: "Змінити клієнта",
+    changeService: "Змінити послугу",
+    openClient: "Відкрити картку клієнта",
+    openServices: "Відкрити послуги",
+    blockGroup: "Учасників групової сесії змінюють у «Відвідуванні» або в групі.",
+    blockClosed: "Цю сесію вже закрито. Спершу відкрийте її знову, потім змініть клієнта.",
+    blockPayment: "До цієї сесії прив’язано оплату або рахунок. Спершу видаліть або виправте оплату — її ніколи не переносять на іншого клієнта.",
+    blockNotes: "У цієї сесії є приватні нотатки. Спершу видаліть або перенесіть нотатки — їх ніколи не переносять на іншого клієнта.",
+    priceKept: "Ціну залишено ({amount}), бо її задано вручну або прив’язано оплату. За потреби змініть її тут.",
+    seriesClientOnly: "Зміна клієнта стосується лише цієї сесії.",
+  },
+  ru: {
+    changeClient: "Изменить клиента",
+    changeService: "Изменить услугу",
+    openClient: "Открыть карточку клиента",
+    openServices: "Открыть услуги",
+    blockGroup: "Участников групповой встречи меняют в «Посещаемости» или в группе.",
+    blockClosed: "Эта встреча уже закрыта. Сначала откройте её снова, затем измените клиента.",
+    blockPayment: "К этой встрече привязана оплата или счёт. Сначала удалите или исправьте оплату — она никогда не переносится на другого клиента.",
+    blockNotes: "У этой встречи есть личные заметки. Сначала удалите или перенесите заметки — они никогда не переносятся на другого клиента.",
+    priceKept: "Цена сохранена ({amount}), так как она задана вручную или привязана оплата. При необходимости измените её здесь.",
+    seriesClientOnly: "Смена клиента относится только к этой встрече.",
+  },
+  pl: {
+    changeClient: "Zmień klienta",
+    changeService: "Zmień usługę",
+    openClient: "Otwórz kartę klienta",
+    openServices: "Otwórz usługi",
+    blockGroup: "Uczestników spotkania grupowego zmienia się w „Obecności” lub w grupie.",
+    blockClosed: "To spotkanie jest już zamknięte. Najpierw otwórz je ponownie, potem zmień klienta.",
+    blockPayment: "Z tym spotkaniem powiązana jest płatność lub faktura. Najpierw usuń lub popraw płatność — nigdy nie jest przenoszona na innego klienta.",
+    blockNotes: "To spotkanie ma prywatne notatki. Najpierw usuń lub przenieś notatki — nigdy nie są przenoszone na innego klienta.",
+    priceKept: "Cena została zachowana ({amount}), bo ustawiono ją ręcznie lub powiązano płatność. W razie potrzeby zmień ją tutaj.",
+    seriesClientOnly: "Zmiana klienta dotyczy tylko tego spotkania.",
+  },
+  fr: {
+    changeClient: "Changer de client",
+    changeService: "Changer de service",
+    openClient: "Ouvrir la fiche client",
+    openServices: "Ouvrir les services",
+    blockGroup: "Les participants d’une séance de groupe se modifient dans « Présences » ou dans le groupe.",
+    blockClosed: "Cette séance est déjà clôturée. Rouvrez-la d’abord, puis changez de client.",
+    blockPayment: "Un paiement ou une facture est lié à cette séance. Supprimez ou corrigez d’abord le paiement — il n’est jamais transféré à un autre client.",
+    blockNotes: "Cette séance a des notes privées. Supprimez ou déplacez d’abord les notes — elles ne sont jamais transférées à un autre client.",
+    priceKept: "Le prix a été conservé ({amount}) car il a été défini manuellement ou un paiement est lié. Modifiez-le ici si nécessaire.",
+    seriesClientOnly: "Le changement de client ne concerne que cette séance.",
+  },
+  de: {
+    changeClient: "Klient ändern",
+    changeService: "Leistung ändern",
+    openClient: "Klientenkarte öffnen",
+    openServices: "Leistungen öffnen",
+    blockGroup: "Teilnehmende eines Gruppentermins werden unter „Anwesenheit“ oder in der Gruppe geändert.",
+    blockClosed: "Dieser Termin ist bereits abgeschlossen. Öffnen Sie ihn zuerst wieder, dann ändern Sie den Klienten.",
+    blockPayment: "Mit diesem Termin ist eine Zahlung oder Rechnung verknüpft. Entfernen oder korrigieren Sie zuerst die Zahlung — sie wird nie auf einen anderen Klienten übertragen.",
+    blockNotes: "Dieser Termin hat private Notizen. Löschen oder verschieben Sie zuerst die Notizen — sie werden nie auf einen anderen Klienten übertragen.",
+    priceKept: "Der Preis wurde beibehalten ({amount}), weil er manuell festgelegt wurde oder eine Zahlung verknüpft ist. Ändern Sie ihn bei Bedarf hier.",
+    seriesClientOnly: "Die Änderung des Klienten gilt nur für diesen Termin.",
+  },
+};
+export const meetingEditCopy = (lang: string): MeetingEditCopy => EDIT[lang] ?? EDIT_EN;
+export const clientChangeBlockText = (b: ClientChangeBlock, c: MeetingEditCopy) =>
+  b === "group" ? c.blockGroup : b === "closed" ? c.blockClosed : b === "payment" ? c.blockPayment : c.blockNotes;
