@@ -1,145 +1,94 @@
 /**
- * Reads and saves for "edit one recorded receipt" from the appointment card. Takes the data
- * client as an argument so the same code is exercised by the hook and by isolated checks.
- * Only the chosen receipt and its share on this meeting are written; other receipts, other
- * meetings, invoices, the meeting's price, date and status are never touched.
+ * Payments recorded for a meeting that is not closed: the list shown on the card, detaching a
+ * shared payment from this meeting, and the status refresh after a removal. Deleting a payment
+ * itself stays with the existing useDeleteIncomeConfirmation. The data client is an argument so
+ * the same code runs in the hook and in isolated checks.
  */
-import { planReceiptEdit, receiptAuditChanges, type ReceiptEditContext, type ReceiptEditInput, type ReceiptEditPlan } from "./sessionReceiptEdit";
+import { receiptRemovalKind, type ReceiptRemovalKind } from "./sessionReceiptRemoval";
 
 type Db = any;
-const fail = (code: string): never => { throw new Error(code); };
+const ACTIVE = ["scheduled", "confirmed", "reminder_sent"];
+const PAID = ["paid_now", "paid_in_advance", "partially_paid", "paid_from_prepayment", "partially_paid_from_prepayment"];
 
 export interface SessionReceiptRow {
   incomeId: string; allocationId: string | null; allocated: number;
-  income: any; invoiceNumber: string | null; legacy: boolean;
+  income: any; invoiceNumber: string | null; kind: ReceiptRemovalKind;
 }
 
-/** Receipts recorded for one meeting: linked ones, plus old receipts tied to it directly. */
+/** Confirmed payments recorded for one meeting: linked ones, plus old payments tied to it directly. */
 export async function listSessionReceipts(db: Db, appointmentId: string): Promise<SessionReceiptRow[]> {
-  const cols = "id, amount, date, payment_method, payment_method_name, status, source, payment_source, comment, updated_at, created_at";
+  const cols = "id, amount, date, payment_method, payment_method_name, status, source, payment_source, created_at";
   const [{ data: allocs, error: e1 }, { data: direct, error: e2 }] = await Promise.all([
     db.from("income_session_allocations").select(`id, allocated_amount, income:income_id(${cols})`).eq("appointment_id", appointmentId),
-    db.from("income").select(cols).eq("appointment_id", appointmentId).neq("source", "prepayment_withdrawal"),
+    db.from("income").select(cols).eq("appointment_id", appointmentId),
   ]);
   if (e1) throw e1;
   if (e2) throw e2;
-  const rows: SessionReceiptRow[] = [];
+  const real = (i: any) => i && i.status === "confirmed" && i.source !== "prepayment_withdrawal" && i.payment_source !== "prepaid_balance";
+  const base: { incomeId: string; allocationId: string | null; allocated: number; income: any; legacy: boolean }[] = [];
   const seen = new Set<string>();
   for (const a of (allocs ?? []) as any[]) {
-    if (!a.income || a.income.source === "prepayment_withdrawal" || Number(a.allocated_amount || 0) <= 0) continue;
-    seen.add(a.income.id);
-    rows.push({ incomeId: a.income.id, allocationId: a.id, allocated: Number(a.allocated_amount), income: a.income, invoiceNumber: null, legacy: false });
+    if (a.income) seen.add(a.income.id);
+    if (!real(a.income) || Number(a.allocated_amount || 0) <= 0) continue;
+    base.push({ incomeId: a.income.id, allocationId: a.id, allocated: Number(a.allocated_amount), income: a.income, legacy: false });
   }
   for (const i of (direct ?? []) as any[]) {
-    if (seen.has(i.id) || Number(i.amount || 0) <= 0) continue;
-    rows.push({ incomeId: i.id, allocationId: null, allocated: Number(i.amount), income: i, invoiceNumber: null, legacy: true });
+    if (seen.has(i.id) || !real(i) || Number(i.amount || 0) <= 0) continue;
+    base.push({ incomeId: i.id, allocationId: null, allocated: Number(i.amount), income: i, legacy: true });
   }
-  if (rows.length) {
-    const { data: inv, error } = await db.from("invoices").select("income_id, invoice_number").in("income_id", rows.map((r) => r.incomeId));
-    if (error) throw error;
-    const byIncome = new Map(((inv ?? []) as any[]).map((i) => [i.income_id, i.invoice_number]));
-    rows.forEach((r) => { r.invoiceNumber = byIncome.get(r.incomeId) ?? null; });
-  }
-  return rows.sort((a, b) => String(a.income.date).localeCompare(String(b.income.date)) || String(a.income.created_at).localeCompare(String(b.income.created_at)));
-}
-
-/** Everything the rules need about one receipt and one meeting, read fresh. */
-export async function fetchReceiptContext(db: Db, incomeId: string, appointmentId: string): Promise<ReceiptEditContext> {
-  const [inc, apt, allocs, other, inv, cov, opening, grp] = await Promise.all([
-    db.from("income").select("id, amount, date, payment_method, status, source, payment_source, updated_at, client_id").eq("id", incomeId).maybeSingle(),
-    db.from("appointments").select("id, price, status").eq("id", appointmentId).maybeSingle(),
-    db.from("income_session_allocations").select("id, appointment_id, allocated_amount").eq("income_id", incomeId),
-    db.from("income_session_allocations").select("allocated_amount, income:income_id!inner(status)").eq("appointment_id", appointmentId).neq("income_id", incomeId),
-    db.from("invoices").select("id, invoice_number, total_amount").eq("income_id", incomeId).limit(1),
-    db.from("invoice_payment_coverage").select("invoice_id, invoice:invoice_id(id, invoice_number, total_amount)").eq("income_id", incomeId).limit(1),
-    db.from("client_opening_debt_payments").select("amount").eq("income_id", incomeId),
-    db.from("group_sessions").select("id").eq("appointment_id", appointmentId).limit(1),
+  if (!base.length) return [];
+  const ids = base.map((r) => r.incomeId);
+  const [inv, others, opening] = await Promise.all([
+    db.from("invoices").select("income_id, invoice_number").in("income_id", ids),
+    db.from("income_session_allocations").select("income_id").in("income_id", ids).neq("appointment_id", appointmentId),
+    db.from("client_opening_debt_payments").select("income_id, amount").in("income_id", ids),
   ]);
-  for (const r of [inc, apt, allocs, other, inv, cov, opening, grp]) if (r.error) throw r.error;
-  // Not found also covers another practice's record: row-level access hides it.
-  if (!inc.data || !apt.data) fail("RECEIPT_NOT_FOUND");
-  const invoice = (inv.data ?? [])[0] ?? (cov.data ?? [])[0]?.invoice ?? null;
-  return {
-    receipt: { ...inc.data, amount: Number(inc.data.amount) },
-    allocations: ((allocs.data ?? []) as any[]).map((a) => ({ id: a.id, appointment_id: a.appointment_id, allocated_amount: Number(a.allocated_amount) })),
-    session: { id: apt.data.id, price: Number(apt.data.price || 0), status: apt.data.status, isGroup: (grp.data ?? []).length > 0 },
-    otherReceiptsToSession: ((other.data ?? []) as any[]).filter((a) => a.income?.status === "confirmed").reduce((s, a) => s + Number(a.allocated_amount || 0), 0),
-    openingDebtPaid: ((opening.data ?? []) as any[]).reduce((s, p) => s + Number(p.amount || 0), 0),
-    invoice: invoice ? { id: invoice.id, invoice_number: invoice.invoice_number, total_amount: Number(invoice.total_amount) } : null,
-  };
+  for (const r of [inv, others, opening]) if (r.error) throw r.error;
+  const count = (rows: any[], id: string) => rows.filter((x) => x.income_id === id);
+  return base
+    .map((r) => ({
+      incomeId: r.incomeId, allocationId: r.allocationId, allocated: r.allocated, income: r.income,
+      invoiceNumber: count(inv.data ?? [], r.incomeId)[0]?.invoice_number ?? null,
+      kind: receiptRemovalKind({
+        amount: Number(r.income.amount), allocated: r.allocated, legacy: r.legacy,
+        otherMeetings: count(others.data ?? [], r.incomeId).length,
+        openingDebtPaid: count(opening.data ?? [], r.incomeId).reduce((s, p) => s + Number(p.amount || 0), 0),
+      }),
+    }))
+    .sort((a, b) => String(a.income.date).localeCompare(String(b.income.date)) || String(a.income.created_at).localeCompare(String(b.income.created_at)));
 }
 
-export interface SaveReceiptEditInput extends ReceiptEditInput {
-  incomeId: string; appointmentId: string;
-  /** `updated_at` the form was filled from: a stale form or a second click cannot save. */
-  expectedUpdatedAt: string | null;
-  /** The user saw and accepted the effect on prepayment / other meetings. */
-  confirmed: boolean;
-  reason?: string;
-}
-
-async function recalc(db: Db, ids: string[]) {
-  for (const id of Array.from(new Set(ids))) {
-    const { error } = await db.rpc("recalc_my_appointment_payment_status", { p_appointment_id: id });
-    if (error) fail("RECALC_FAILED");
+/**
+ * Removes only the link between one payment and one meeting. The payment, its amount and its
+ * links to other meetings stay; the freed money counts as the client's prepayment again.
+ */
+export async function detachReceipt(db: Db, userId: string, allocationId: string, appointmentId: string): Promise<void> {
+  const { data: row, error } = await db.from("income_session_allocations").select("*").eq("id", allocationId).eq("appointment_id", appointmentId).maybeSingle();
+  if (error) throw error;
+  if (!row) throw new Error("RECEIPT_NOT_FOUND"); // already removed, or not this practice's record
+  const { data: audit, error: auditErr } = await db.from("income_audit").insert({
+    user_id: userId, income_id: row.income_id, action: "detach",
+    snapshot: { origin: "appointment_card", appointment_id: appointmentId, detached_allocation: row },
+  }).select("id").single();
+  if (auditErr) throw auditErr;
+  const { data: gone, error: delErr } = await db.from("income_session_allocations").delete().eq("id", allocationId).select("id");
+  if (delErr || !gone?.length) {
+    await db.from("income_audit").delete().eq("id", audit.id);
+    throw delErr ?? new Error("RECEIPT_NOT_FOUND");
   }
 }
 
 /**
- * Applies one edit. Order: audit → receipt (guarded by updated_at) → this meeting's share →
- * prepayment note → recalculation. A failure after the receipt was written puts the old
- * values back, so the receipt and its share never disagree.
+ * After a removal: the existing recalculation, then — because that recalculation keeps a paid
+ * mark on a meeting that is not closed — clear the mark when no confirmed money is left on it.
+ * Only the payment mark is written; price, date and meeting status are never touched.
  */
-export async function saveReceiptEdit(db: Db, userId: string, input: SaveReceiptEditInput): Promise<ReceiptEditPlan> {
-  const ctx = await fetchReceiptContext(db, input.incomeId, input.appointmentId);
-  const result = planReceiptEdit(ctx, input);
-  if (!result.ok) return fail(`RECEIPT_BLOCKED:${(result as any).blocker}`);
-  const plan = result;
-  const linked = ctx.allocations.map((a) => a.appointment_id);
-  if (input.expectedUpdatedAt && ctx.receipt.updated_at && input.expectedUpdatedAt !== ctx.receipt.updated_at) fail("RECEIPT_CHANGED");
-  if (!plan.changed) { await recalc(db, linked); return plan; }
-  if (plan.needsConfirmation && !input.confirmed) fail("RECEIPT_CONFIRM_REQUIRED");
-
-  const own = ctx.allocations.find((a) => a.appointment_id === ctx.session.id)!;
-  const { data: audit, error: auditErr } = await db.from("income_audit").insert({
-    user_id: userId, income_id: ctx.receipt.id, action: "update",
-    snapshot: {
-      origin: "appointment_card", appointment_id: ctx.session.id, reason: input.reason?.trim() || null,
-      previous: ctx.receipt, previous_allocations: ctx.allocations, invoice: ctx.invoice, changes: receiptAuditChanges(ctx, input, plan),
-    },
-  }).select("id").single();
-  if (auditErr) throw auditErr;
-  const dropAudit = async () => { await db.from("income_audit").delete().eq("id", audit.id); };
-
-  let upd = db.from("income").update({ amount: input.amount, date: input.date, payment_method: input.payment_method ?? ctx.receipt.payment_method })
-    .eq("id", ctx.receipt.id).eq("status", "confirmed");
-  if (ctx.receipt.updated_at) upd = upd.eq("updated_at", ctx.receipt.updated_at);
-  const { data: written, error: updErr } = await upd.select("id");
-  if (updErr) { await dropAudit(); throw updErr; }
-  if (!written?.length) { await dropAudit(); fail("RECEIPT_CHANGED"); }
-
-  if (plan.fields.amount) {
-    const share = plan.session.after > 0.001
-      ? await db.from("income_session_allocations").update({ allocated_amount: plan.session.after }).eq("id", own.id).select("id")
-      : await db.from("income_session_allocations").delete().eq("id", own.id).select("id");
-    if (share.error || !share.data?.length) {
-      await db.from("income").update({ amount: ctx.receipt.amount, date: ctx.receipt.date, payment_method: ctx.receipt.payment_method }).eq("id", ctx.receipt.id);
-      await dropAudit();
-      if (share.error) throw share.error;
-      fail("RECEIPT_CHANGED");
-    }
-    // The unlinked remainder is also kept as a prepayment note for this receipt (same as "Add payment").
-    if (Math.abs(plan.prepayment.after - plan.prepayment.before) > 0.001) {
-      const { data: credits } = await db.from("client_credits").select("id").eq("income_id", ctx.receipt.id);
-      if (credits?.length) await db.from("client_credits").delete().eq("income_id", ctx.receipt.id);
-      if (plan.prepayment.after > 0.001 && (ctx.receipt as any).client_id) {
-        await db.from("client_credits").insert({
-          user_id: userId, client_id: (ctx.receipt as any).client_id, income_id: ctx.receipt.id,
-          amount: plan.prepayment.after, description: "Prepayment / overpayment from income confirmation",
-        });
-      }
-    }
-  }
-  await recalc(db, linked);
-  return plan;
+export async function refreshMeetingAfterRemoval(db: Db, appointmentId: string): Promise<void> {
+  const { error } = await db.rpc("recalc_my_appointment_payment_status", { p_appointment_id: appointmentId });
+  if (error) throw error;
+  const left = await listSessionReceipts(db, appointmentId);
+  if (left.length) return;
+  const { error: updErr } = await db.from("appointments").update({ payment_status: "not_applicable" })
+    .eq("id", appointmentId).in("status", ACTIVE).in("payment_status", PAID);
+  if (updErr) throw updErr;
 }

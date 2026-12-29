@@ -1,8 +1,8 @@
 # Roadmap
 
-## PAY-EDIT-01 edit a recorded payment before completion — 29 December 2026 (draft only)
-- Done in this draft: recorded payments listed on the card of a not-yet-completed meeting, "Change payment" edits that one payment; rule tests 12/12, 26 scenario checks on example data.
-- Waits on owner: invoice rule (edit after warning, as built — or block until invoice corrections exist); whether completed/cancelled meetings should move to the same editor; whether to make the save one database transaction (needs a database change).
+## PAY-EDIT-01 remove a wrongly recorded payment before completion — 29 December 2026 (draft only)
+- Done in this draft: recorded payments listed on the card of a not-yet-completed meeting, each with a remove icon (delete, or detach for shared/prepayment); the edit window was removed at the owner's request.
+- Waits on owner: what should happen to an issued invoice when its payment is deleted (today it stays in the register, unlinked, as with deletion from Payments).
 
 ## GROUP-UX-01 application history, participants, message editor — 28 December 2026 (draft only)
 - [x] Built and checked in the draft with example data (docs/groups/GROUP-UX-01/README.md).

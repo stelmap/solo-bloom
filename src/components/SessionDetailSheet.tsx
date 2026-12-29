@@ -52,8 +52,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { useGroupAttendance, useUpdateAttendance, useGroup, useGroupMembers, useCompleteGroupSession, useGroupSessionPayments, useUpdateSupervisionParticipation } from "@/hooks/useGroups";
 import { groupsText } from "@/i18n/groupsExtra";
 import { PaymentEditDialog } from "@/components/PaymentEditDialog";
-import { SessionReceiptEditDialog } from "@/components/payments/SessionReceiptEditDialog";
-import { useSessionReceipts } from "@/hooks/useSessionReceiptEdit";
+import { useSessionReceipts, useRemoveSessionReceipt } from "@/hooks/useSessionReceiptEdit";
+import type { SessionReceiptRow } from "@/lib/sessionReceiptStore";
 import { sessionReceiptText } from "@/i18n/sessionReceiptText";
 import { FlexiblePriceCompleteDialog } from "@/components/FlexiblePriceCompleteDialog";
 import { showsFlexibleLabel } from "@/lib/flexiblePrice";
@@ -188,7 +188,9 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
   const [reopenOpen, setReopenOpen] = useState(false);
   const [registerOpen, setRegisterOpen] = useState(false);
   const [paymentEditOpen, setPaymentEditOpen] = useState(false);
-  const [receiptEditId, setReceiptEditId] = useState<string | null>(null);
+  const [receiptToRemove, setReceiptToRemove] = useState<SessionReceiptRow | null>(null);
+  const removeReceipt = useRemoveSessionReceipt();
+  const removeLock = useRef(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelKind, setCancelKind] = useState<CancelKind | null>(null);
   const [tab, setTab] = useState("session");
@@ -1071,26 +1073,29 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
                 {showReceipts && (
                   <div data-testid="session-receipts" className="mt-3 space-y-2 border-t border-border pt-3">
                     <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{RT.listTitle}</p>
-                    {sessionReceipts.map((r) => (
-                      <div key={r.incomeId} data-testid="session-receipt" className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-sm">
-                        <div className="min-w-0">
-                          <p className="font-medium text-foreground">
-                            <span className="tabular-nums">{money(Number(r.income.amount))}</span>
-                            <span className="font-normal text-muted-foreground"> · {format(new Date(`${r.income.date}T00:00:00`), "PP", { locale: dateLocale })} · {storedMethodLabel(r.income, t as any)}</span>
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            {[
-                              r.income.status !== "confirmed" ? r.income.status : null,
-                              Math.abs(r.allocated - Number(r.income.amount)) > 0.001 ? RT.allocatedHere.replace("{amount}", money(r.allocated)) : null,
-                              r.invoiceNumber ? RT.invoice.replace("{n}", r.invoiceNumber) : null,
-                            ].filter(Boolean).join(" · ")}
-                          </p>
+                    {sessionReceipts.map((r) => {
+                      const label = r.kind === "detach" ? RT.detach : RT.remove;
+                      return (
+                        <div key={r.incomeId} data-testid="session-receipt" className="flex items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-sm">
+                          <div className="min-w-0">
+                            <p className="font-medium text-foreground">
+                              <span className="tabular-nums">{money(Number(r.income.amount))}</span>
+                              <span className="font-normal text-muted-foreground"> · {format(new Date(`${r.income.date}T00:00:00`), "PP", { locale: dateLocale })} · {storedMethodLabel(r.income, t as any)}</span>
+                            </p>
+                            {(r.kind === "detach" || r.invoiceNumber) && (
+                              <p className="text-xs text-muted-foreground">
+                                {[r.kind === "detach" ? RT.allocatedHere.replace("{amount}", money(r.allocated)) : null,
+                                  r.invoiceNumber ? RT.invoice.replace("{n}", r.invoiceNumber) : null].filter(Boolean).join(" · ")}
+                              </p>
+                            )}
+                          </div>
+                          <Button size="icon" variant="ghost" data-testid="remove-receipt" aria-label={label} title={label}
+                            className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive" onClick={() => setReceiptToRemove(r)}>
+                            {r.kind === "detach" ? <MinusCircle className="h-4 w-4" /> : <Trash2 className="h-4 w-4" />}
+                          </Button>
                         </div>
-                        <Button size="sm" variant="outline" data-testid="change-receipt" onClick={() => setReceiptEditId(r.incomeId)}>
-                          <Pencil className="h-3.5 w-3.5 mr-1.5" /> {r.legacy || r.income.status !== "confirmed" ? RT.open : RT.change}
-                        </Button>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
 
@@ -1907,14 +1912,33 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
         title={feeRecord ? `${MC.registerPayment} · ${MC.cancelFee}` : undefined}
       />
 
-      {/* One recorded receipt of a meeting that is not closed: edit it in place, the meeting stays as it is. */}
-      <SessionReceiptEditDialog
-        open={!!receiptEditId}
-        onOpenChange={(o) => { if (!o) setReceiptEditId(null); }}
-        incomeId={receiptEditId}
-        appointmentId={apt.id}
-        contextLabel={`${apt.clients?.name ?? "—"} · ${format(new Date(apt.scheduled_at), "EEE, MMM d, yyyy", { locale: dateLocale })} · ${fmtTime(apt.scheduled_at)}`}
-        onSaved={() => toast({ title: RT.saved })}
+      {/* Remove a wrongly recorded payment (or detach a shared one); the correct one is then added with "Add payment". */}
+      <ConfirmDeleteDialog
+        open={!!receiptToRemove}
+        onOpenChange={(o) => { if (!o && !removeReceipt.isPending) setReceiptToRemove(null); }}
+        loading={removeReceipt.isPending}
+        title={receiptToRemove?.kind === "detach" ? RT.detach : RT.remove}
+        description={receiptToRemove ? [
+          (receiptToRemove.kind === "detach" ? RT.detachConfirm : RT.removeConfirm)
+            .replace("{amount}", money(receiptToRemove.kind === "detach" ? receiptToRemove.allocated : Number(receiptToRemove.income.amount)))
+            .replace("{total}", money(Number(receiptToRemove.income.amount)))
+            .replace("{date}", format(new Date(`${receiptToRemove.income.date}T00:00:00`), "PP", { locale: dateLocale })),
+          receiptToRemove.invoiceNumber ? RT.invoiceStays.replace("{n}", receiptToRemove.invoiceNumber) : null,
+        ].filter(Boolean).join(" ") : undefined}
+        onConfirm={async () => {
+          if (!receiptToRemove || removeLock.current) return;
+          removeLock.current = true;
+          const detach = receiptToRemove.kind === "detach";
+          try {
+            await removeReceipt.mutateAsync({ receipt: receiptToRemove, appointmentId: apt.id });
+            toast({ title: detach ? RT.detached : RT.removed });
+            setReceiptToRemove(null);
+          } catch (e: any) {
+            toast({ title: RT.failed, description: describeError(e?.message), variant: "destructive" });
+          } finally {
+            removeLock.current = false;
+          }
+        }}
       />
 
       <SessionNotesDialog
