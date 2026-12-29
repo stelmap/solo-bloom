@@ -23,7 +23,7 @@ import { toast } from "@/hooks/use-toast";
 import { formatScheduledTime } from "@/lib/timeFormat";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AchievementsButton, GrowthGreeting } from "@/components/growth/GrowthHeader";
-import { autoWindowStart, firstName, greetingPart, incomeProgress, scheduleState, SCHEDULE_WINDOW, meetingLifecycle, todayRowKey, unpaidRowsForAccess } from "@/lib/dashboardSchedule";
+import { autoWindowStart, firstName, greetingPart, incomeProgress, plannedMonthIncome, scheduleState, SCHEDULE_WINDOW, meetingLifecycle, todayRowKey, unpaidRowsForAccess } from "@/lib/dashboardSchedule";
 
 type Props = { stats: any; onOpenWidget: (widget: string, path: string) => void };
 
@@ -113,14 +113,7 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
   const occupancy = capacity > 0 ? `${Math.round((derived.totalSessions / capacity) * 100)}%` : "—";
 
   const income = useMemo(() => ((incomeQ.data ?? []) as any[]).reduce((s, r) => s + Number(r.amount ?? 0), 0), [incomeQ.data]);
-  const expectedIncome = useMemo(() => {
-    const svc = new Map((services as any[]).map((s: any) => [s.id, Number(s.price ?? 0)]));
-    return monthApts.reduce((s: number, a: any) => {
-      if (a.status === "cancelled") return s;
-      const price = a.price != null ? Number(a.price) : Number(svc.get(a.service_id) ?? 0);
-      return s + (Number.isFinite(price) ? price : 0);
-    }, 0);
-  }, [monthApts, services]);
+  const expectedIncome = useMemo(() => plannedMonthIncome(monthApts, services as any[]), [monthApts, services]);
   const progress = incomeProgress(income, expectedIncome);
 
   // ---- Today's schedule ----

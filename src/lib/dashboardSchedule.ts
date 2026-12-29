@@ -47,6 +47,24 @@ export function incomeProgress(received: number, expected: number): number | nul
   return Math.round((received / expected) * 100);
 }
 
+/**
+ * Dashboard planned income of the month: every meeting of the month at its own price (service
+ * price only when the meeting has none), except cancelled ones. A no-show stays in the plan as
+ * lost planned income even when it is not charged; it is never received money or debt, because
+ * those come from the income and expected-payment ledgers, not from this sum.
+ */
+export function plannedMonthIncome(
+  monthAppointments: Array<{ status?: string | null; price?: number | string | null; service_id?: string | null }>,
+  services: Array<{ id: string; price?: number | string | null }> = [],
+): number {
+  const servicePrice = new Map(services.map((s) => [s.id, Number(s.price ?? 0)]));
+  return monthAppointments.reduce((sum, a) => {
+    if (a.status === "cancelled") return sum;
+    const price = a.price != null ? Number(a.price) : Number(servicePrice.get(a.service_id as string) ?? 0);
+    return sum + (Number.isFinite(price) ? price : 0);
+  }, 0);
+}
+
 /** Rows of the Dashboard "Unpaid meetings" list shown without the finance module. */
 export const UNPAID_PREVIEW_ROWS = 3;
 
