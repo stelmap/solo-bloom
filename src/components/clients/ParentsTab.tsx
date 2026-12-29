@@ -99,11 +99,13 @@ export function ParentsTab({ clientId, appointments, links, paidByApt, coveredId
   const preselect = scheduleGuardians(clientId, links, rhythms);
   const schedule = () => navigate(`/calendar?new=1&clientId=${clientId}&guardians=${preselect.join(",")}&child=0`);
   const money = (n: number) => `${currency}${n.toFixed(2)}`;
+  // Each tile spans three shared grid rows (label / value / helper), so every label area in a row is as
+  // tall as the longest label and the numbers sit on one line whatever the language.
   const tile = (label: string, value: ReactNode, sub?: string | false, tone?: string) => (
-    <div className="rounded-lg border border-border bg-card px-3 py-2.5">
-      <div className="text-xs text-muted-foreground">{label}</div>
-      <div className={cn("text-lg font-semibold text-foreground break-words", tone)}>{moneyLoading ? "…" : value}</div>
-      {!moneyLoading && sub && <div className="text-xs text-muted-foreground break-words">{sub}</div>}
+    <div data-testid="parents-kpi-tile" className="row-span-3 mb-3 grid min-w-0 grid-rows-subgrid gap-y-0 rounded-lg border border-border bg-card px-3 py-2.5">
+      <div className="text-xs leading-4 text-muted-foreground break-words">{label}</div>
+      <div data-testid="parents-kpi-value" className={cn("mt-1 text-lg font-semibold leading-7 text-foreground break-words", tone)}>{moneyLoading ? "…" : value}</div>
+      <div className="text-xs leading-4 text-muted-foreground break-words">{!moneyLoading && sub ? sub : null}</div>
     </div>
   );
 
@@ -111,7 +113,7 @@ export function ParentsTab({ clientId, appointments, links, paidByApt, coveredId
     <div className="space-y-6">
       {/* Summary */}
       <div className="space-y-2">
-        <div data-testid="parents-kpi" className="grid grid-cols-2 lg:grid-cols-6 gap-3">
+        <div data-testid="parents-kpi" className="-mb-3 grid grid-cols-2 gap-x-3 gap-y-0 sm:grid-cols-3 xl:grid-cols-6">
           {tile(P.kpiHeld, parents.held)}
           {tile(P.kpiPaid, parents.paid, parents.paidAhead > 0 && P.ofWhichAhead(parents.paidAhead))}
           {tile(P.kpiOpen, `${parents.partial} / ${parents.unpaid}`, parents.partialAhead > 0 ? P.ofWhichAhead(parents.partialAhead) : P.unpaidHeldOnly)}
