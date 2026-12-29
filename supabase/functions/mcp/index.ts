@@ -175,7 +175,7 @@ var create_client_default = defineTool4({
 });
 
 // src/lib/mcp/index.ts
-var projectRef = "";
+var projectRef = "rxculneqqaziutulnocs";
 var mcp_default = defineMcp({
   name: "solo-bizz-mcp",
   title: "Solo .Bizz",
