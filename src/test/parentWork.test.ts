@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { byKind, childRhythms, dueParentMeetings, guardianRhythm, kindStats, meetingKind, meetingMoney, receiptsByMeeting, scheduleGuardians, validEvery } from "@/lib/parentWork";
+import { parentWorkText } from "@/i18n/parentWorkText";
+import { parentReminderRow, byKind, childRhythms, dueParentMeetings, guardianRhythm, kindStats, meetingKind, meetingMoney, receiptsByMeeting, scheduleGuardians, validEvery } from "@/lib/parentWork";
 
 const C = "child-1";
 const link = (id: string, archived = false, client = C): any => ({ id, client_id: client, archived_at: archived ? "2026-01-01" : null, guardian: { full_name: id, archived_at: null } });
@@ -212,5 +213,37 @@ describe("due parent meetings: one shared list for Dashboard, Calendar and the P
     expect(due([{ ...cfg("mum", 5), archived_at: "2026-01-01" }], five)).toEqual([]);
     expect(due([cfg("mum", 5)], five, [{ ...kids[0], is_child: false }])).toEqual([]);
     expect(due([cfg("mum", null)], five)).toEqual([]);
+  });
+});
+
+describe("parent-meeting reminder row wording", () => {
+  const day = (iso: string) => iso.slice(0, 10);
+  const g = (name: string, plannedAt: string | null = null) => ({ linkId: name, name, progress: 4, every: 4, plannedAt });
+  const row = (lang: string, guardians: any[]) => parentReminderRow({ id: "c", name: "Макс", guardians }, parentWorkText(lang), day);
+
+  it("names the parent meeting and offers booking when a due contact has nothing booked", () => {
+    const r = row("uk", [g("Олена")]);
+    expect(r.title).toBe("Макс — потрібно запланувати зустріч з батьками");
+    expect(r.action).toBe("Зустріч з батьками");
+    expect(r.summary).toBe("Олена 4/4");
+  });
+  it("says the meeting is scheduled, without an action, when every due contact is booked", () => {
+    const r = row("uk", [g("Олена", "2026-07-01T10:00:00Z")]);
+    expect(r.title).toBe("Макс — зустріч з батьками запланована");
+    expect(r.action).toBeUndefined();
+    expect(r.summary).toBe("Олена 4/4 — Зустріч з батьками заплановано на 2026-07-01");
+  });
+  it("keeps booked and unbooked contacts apart when they are mixed", () => {
+    const r = row("uk", [g("Олена", "2026-07-01T10:00:00Z"), g("Ігор")]);
+    expect(r.title).toBe("Макс — потрібно запланувати зустріч з батьками");
+    expect(r.summary).toBe("Олена 4/4 — Зустріч з батьками заплановано на 2026-07-01; Ігор 4/4 — ще не заплановано");
+  });
+  it("has the wording in every interface language, never the bare name", () => {
+    for (const lang of ["uk", "en", "ru", "pl", "fr", "de"]) {
+      const a = row(lang, [g("A")]), b = row(lang, [g("A", "2026-07-01T10:00:00Z")]);
+      expect(a.title).toContain("Макс —"); expect(b.title).toContain("Макс —");
+      expect(a.title).not.toBe(b.title); expect(a.action).toBeTruthy();
+    }
+    expect(row("en", [g("A")]).title).toBe("Макс — parent meeting to schedule");
   });
 });

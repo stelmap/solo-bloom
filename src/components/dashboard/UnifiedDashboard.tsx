@@ -237,7 +237,7 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
       // CHILD-07: one row per child with a due parent meeting. Every row is listed (the block scrolls), so none is hidden behind a link.
       key: "parentMeetings", icon: UsersRound, tone: "text-primary bg-primary/10", title: PW.attentionCategory, count: parentsDue.length, sub: PW.dueNow,
       viewAll: "/clients", limit: parentsDue.length,
-      rows: parentsDue.map<Row>((d) => ({ id: d.id, title: d.name, meta: d.summary, action: d.needsBooking ? D.schedule : undefined, onClick: () => onOpenWidget("parent_meeting_due", d.path) })),
+      rows: parentsDue.map<Row>((d) => ({ id: d.id, title: d.title, meta: d.summary, action: d.action, onClick: () => onOpenWidget("parent_meeting_due", d.path) })),
     },
     {
       key: "noNext", icon: Users, tone: "text-primary bg-primary/10", title: D.noNext, count: noNext.length, sub: D.noNextSub,

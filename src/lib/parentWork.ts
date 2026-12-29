@@ -189,3 +189,23 @@ export function dueParentMeetings(links: GuardianLink[], clients: any[], appoint
   }
   return out.sort((a, b) => String(a.name).localeCompare(String(b.name)));
 }
+
+/** Texts the Dashboard row of a due parent meeting needs (a slice of parentWorkText, passed in so this stays pure). */
+export interface ParentReminderWords {
+  rowNeeds: (name: string) => string; rowPlanned: (name: string) => string; rowAction: string; notPlanned: string; plannedOn: (date: string) => string;
+}
+/**
+ * Wording of one child's parent-meeting reminder row. The title names the parent meeting, so the row never reads
+ * as "this child needs an ordinary meeting". `action` is set only while a due contact has nothing booked; when
+ * some contacts are booked and others are not, the unbooked ones are marked so the two stay apart.
+ */
+export function parentReminderRow(d: ParentMeetingDue, T: ParentReminderWords, day: (iso: string) => string) {
+  const needsBooking = d.guardians.some((g) => !g.plannedAt);
+  const mixed = needsBooking && d.guardians.some((g) => g.plannedAt);
+  return {
+    needsBooking,
+    title: needsBooking ? T.rowNeeds(d.name) : T.rowPlanned(d.name),
+    action: needsBooking ? T.rowAction : undefined,
+    summary: d.guardians.map((g) => `${g.name} ${g.progress}/${g.every}${g.plannedAt ? ` — ${T.plannedOn(day(g.plannedAt))}` : mixed ? ` — ${T.notPlanned}` : ""}`).join("; "),
+  };
+}

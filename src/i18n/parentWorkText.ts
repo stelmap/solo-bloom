@@ -10,6 +10,8 @@ export interface ParentWorkText {
   remindTitle: string; remindHint: string; remindEnable: string; rhythmEmpty: string; remindBadge: (n: number) => string;
   progress: (n: number, every: number) => string; dueNow: string; plannedOn: (date: string) => string;
   attentionTitle: (name: string) => string; attentionCategory: string;
+  /** Dashboard row of one child: title when a due contact has no meeting booked / when all are booked, short action, per-contact mark. */
+  rowNeeds: (name: string) => string; rowPlanned: (name: string) => string; rowAction: string; notPlanned: string;
   ofWhichAhead: (v: string | number) => string; unpaidHeldOnly: string; remainderAhead: (v: string) => string; jointPaid: (n: number, v: string) => string;
   moneyLoading: string; moneyError: string;
 }
@@ -42,6 +44,7 @@ const T: Record<string, ParentWorkText> = {
     remindEnable: "Нагадувати мені про зустріч із цим контактом", rhythmEmpty: "Спершу налаштуйте нагадування в картці контакту (вкладка «Огляд» → «Батьки та опікуни» → редагувати).",
     remindBadge: (n) => `Зустріч кожні ${n}`, every: "Після кожних", since: "Рахувати від дати",
     attentionTitle: (n) => `Час зустрітися з батьками: ${n}`, attentionCategory: "Батьківські зустрічі",
+    rowNeeds: (n) => `${n} — потрібно запланувати зустріч з батьками`, rowPlanned: (n) => `${n} — зустріч з батьками запланована`, rowAction: "Зустріч з батьками", notPlanned: "ще не заплановано",
   },
   en: {
     tab: "Parents", upcomingChild: "Upcoming meetings with the child", recentChild: "Recent meetings with the child",
@@ -70,6 +73,7 @@ const T: Record<string, ParentWorkText> = {
     remindEnable: "Remind me about a meeting with this contact", rhythmEmpty: "Set up a reminder in the contact first (Overview tab → Parents and guardians → edit).",
     remindBadge: (n) => `Meeting every ${n}`, every: "After every", since: "Count from date",
     attentionTitle: (n) => `Time for a parent meeting: ${n}`, attentionCategory: "Parent meetings",
+    rowNeeds: (n) => `${n} — parent meeting to schedule`, rowPlanned: (n) => `${n} — parent meeting scheduled`, rowAction: "Parent meeting", notPlanned: "not scheduled yet",
   },
   ru: {
     tab: "Родители", upcomingChild: "Предстоящие встречи с ребёнком", recentChild: "Последние встречи с ребёнком",
@@ -98,6 +102,7 @@ const T: Record<string, ParentWorkText> = {
     remindEnable: "Напоминать мне о встрече с этим контактом", rhythmEmpty: "Сначала настройте напоминание в карточке контакта (вкладка «Обзор» → «Родители и опекуны» → редактировать).",
     remindBadge: (n) => `Встреча каждые ${n}`, every: "После каждых", since: "Считать с даты",
     attentionTitle: (n) => `Пора встретиться с родителями: ${n}`, attentionCategory: "Встречи с родителями",
+    rowNeeds: (n) => `${n} — нужно запланировать встречу с родителями`, rowPlanned: (n) => `${n} — встреча с родителями запланирована`, rowAction: "Встреча с родителями", notPlanned: "ещё не запланировано",
   },
   pl: {
     tab: "Rodzice", upcomingChild: "Nadchodzące spotkania z dzieckiem", recentChild: "Ostatnie spotkania z dzieckiem",
@@ -126,6 +131,7 @@ const T: Record<string, ParentWorkText> = {
     remindEnable: "Przypominaj mi o spotkaniu z tym kontaktem", rhythmEmpty: "Najpierw ustaw przypomnienie w karcie kontaktu (karta „Przegląd” → „Rodzice i opiekunowie” → edytuj).",
     remindBadge: (n) => `Spotkanie co ${n}`, every: "Po każdych", since: "Licz od daty",
     attentionTitle: (n) => `Czas na spotkanie z rodzicami: ${n}`, attentionCategory: "Spotkania z rodzicami",
+    rowNeeds: (n) => `${n} — trzeba zaplanować spotkanie z rodzicami`, rowPlanned: (n) => `${n} — spotkanie z rodzicami zaplanowane`, rowAction: "Spotkanie z rodzicami", notPlanned: "jeszcze nie zaplanowano",
   },
   fr: {
     tab: "Parents", upcomingChild: "Prochaines rencontres avec l'enfant", recentChild: "Dernières rencontres avec l'enfant",
@@ -154,6 +160,7 @@ const T: Record<string, ParentWorkText> = {
     remindEnable: "Me rappeler une rencontre avec ce contact", rhythmEmpty: "Configurez d'abord un rappel dans la fiche du contact (onglet « Aperçu » → « Parents et tuteurs » → modifier).",
     remindBadge: (n) => `Rencontre toutes les ${n}`, every: "Après chaque série de", since: "Compter à partir du",
     attentionTitle: (n) => `Il est temps de rencontrer les parents : ${n}`, attentionCategory: "Rencontres avec les parents",
+    rowNeeds: (n) => `${n} — rencontre avec les parents à planifier`, rowPlanned: (n) => `${n} — rencontre avec les parents planifiée`, rowAction: "Rencontre parents", notPlanned: "pas encore planifiée",
   },
   de: {
     tab: "Eltern", upcomingChild: "Kommende Treffen mit dem Kind", recentChild: "Letzte Treffen mit dem Kind",
@@ -182,6 +189,7 @@ const T: Record<string, ParentWorkText> = {
     remindEnable: "An ein Treffen mit diesem Kontakt erinnern", rhythmEmpty: "Richten Sie zuerst eine Erinnerung im Kontakt ein (Tab „Übersicht“ → „Eltern und Vormunde“ → bearbeiten).",
     remindBadge: (n) => `Treffen alle ${n}`, every: "Nach jeweils", since: "Zählen ab Datum",
     attentionTitle: (n) => `Zeit für ein Elterntreffen: ${n}`, attentionCategory: "Elterntreffen",
+    rowNeeds: (n) => `${n} — Elterntreffen muss geplant werden`, rowPlanned: (n) => `${n} — Elterntreffen geplant`, rowAction: "Elterntreffen", notPlanned: "noch nicht geplant",
   },
 };
 

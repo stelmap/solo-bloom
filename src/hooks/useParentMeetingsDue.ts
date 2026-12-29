@@ -3,7 +3,7 @@ import { useAppointments, useClients } from "@/hooks/useData";
 import { useGuardianLinks } from "@/hooks/useGuardians";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { parentWorkText } from "@/i18n/parentWorkText";
-import { dueParentMeetings } from "@/lib/parentWork";
+import { dueParentMeetings, parentReminderRow } from "@/lib/parentWork";
 
 /**
  * CHILD-07: children whose parent meeting is due, with ready-made wording. Used by BOTH the Dashboard's
@@ -22,9 +22,8 @@ export function useParentMeetingsDue() {
     return dueParentMeetings(links ?? [], (clients ?? []) as any[], (appointments ?? []) as any[], new Date().toISOString()).map((d) => ({
       ...d,
       path: `/clients/${d.id}?tab=parents`,
-      /** True when none of the due guardians has a meeting booked yet. */
-      needsBooking: d.guardians.some((g) => !g.plannedAt),
-      summary: d.guardians.map((g) => `${g.name} ${g.progress}/${g.every}${g.plannedAt ? ` — ${PW.plannedOn(day(g.plannedAt))}` : ""}`).join("; "),
+      /** needsBooking (a due contact has nothing booked), row title, short action and per-contact summary. */
+      ...parentReminderRow(d, PW, day),
     }));
   }, [links, clients, appointments, lang]);
 }
