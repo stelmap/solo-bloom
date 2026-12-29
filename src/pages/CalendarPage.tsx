@@ -14,6 +14,10 @@ import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { SessionDetailSheet } from "@/components/SessionDetailSheet";
 import { ClientPicker } from "@/components/ClientPicker";
+import { FamilyParticipantsField } from "@/components/calendar/FamilyParticipantsField";
+import { useGuardianLinks } from "@/hooks/useGuardians";
+import { childGuardianText, relationText } from "@/i18n/childGuardianText";
+import { CLIENT_ONLY, familyErrorCode, participantFields, participantLabel, participantsFitClient, participantsOf, type MeetingParticipants } from "@/lib/familyParticipants";
 import { DatePicker } from "@/components/ui/date-time-picker";
 import { TimePicker } from "@/components/ui/time-picker";
 import { ChevronLeft, ChevronRight, ChevronRight as ChevronRightIcon, Plus, Repeat, CalendarOff, BarChart3, GripVertical, Users, Settings as SettingsIcon, UserPlus, Briefcase, CheckCircle2, Circle, Flag, Search, X as XIcon, AlertTriangle, CalendarDays, SlidersHorizontal, MoreHorizontal, ChevronDown, ExternalLink, Copy, PanelRightOpen, Ban, Rows2, Rows3, Check, User as UserIcon, Tag as TagIcon, Clock as ClockIcon, Wallet } from "lucide-react";
@@ -775,6 +779,26 @@ export default function CalendarPage() {
   const [form, setForm] = useState({ client_id: "", service_id: "", date: "", time: "09:00", notes: "" });
   const [serviceError, setServiceError] = useState(false);
 
+  // CHILD-03: who the meeting is for. Always one meeting on the child's card; never a second client or price.
+  const [famPart, setFamPart] = useState<MeetingParticipants>(CLIENT_ONLY);
+  const { data: guardianLinks = [], isSuccess: guardianLinksReady } = useGuardianLinks();
+  const FT = childGuardianText(lang);
+  const guardianLinksById = useMemo(() => new Map(guardianLinks.map((l) => [l.id, l])), [guardianLinks]);
+  useEffect(() => {
+    // Another client (or a cleared form) never keeps the previous child's people.
+    if (!guardianLinksReady) return;
+    setFamPart((p) => (participantsFitClient(p, form.client_id, guardianLinks) ? p : CLIENT_ONLY));
+  }, [form.client_id, guardianLinks, guardianLinksReady]);
+  const familySuffix = (a: any) => {
+    if (!a || a.group_session_id) return "";
+    const label = participantLabel(participantsOf(a), guardianLinksById, (l) => relationText(FT, l), FT);
+    return label ? ` · ${label}` : "";
+  };
+  const familyError = (e: any) => {
+    const code = familyErrorCode(e);
+    return code === "archived" ? FT.errParticipantArchived : code ? FT.errParticipants : describeError(e.message);
+  };
+
   // Blocked time state (no client / service / session is created)
   const [isBlockedTime, setIsBlockedTime] = useState(false);
   const [blockEnd, setBlockEnd] = useState("10:00");
@@ -1298,6 +1322,7 @@ export default function CalendarPage() {
         // Create the first appointment immediately
         const firstRecApt = await createAppointment.mutateAsync({
           client_id: form.client_id, service_id: form.service_id,
+          ...participantFields(famPart),
           scheduled_at: `${form.date}T${form.time}:00Z`,
           duration_minutes: duration,
           price: Number(service?.price ?? 0),
@@ -1307,6 +1332,7 @@ export default function CalendarPage() {
 
         // Close modal immediately
         const savedForm = { ...form };
+        const savedPart = participantFields(famPart);
         const savedRecurDays = [...recurDays];
         const savedRecurInterval = recurInterval;
         const savedRecurEndDate = recurEndDate;
@@ -1321,6 +1347,7 @@ export default function CalendarPage() {
           try {
             const result = await createRecurringRule.mutateAsync({
               client_id: savedForm.client_id, service_id: savedForm.service_id,
+              ...savedPart,
               time: savedForm.time, duration_minutes: duration,
               price: Number(service?.price ?? 0), notes: savedForm.notes || undefined,
               recurrence_type: "weekly", interval_weeks: savedRecurInterval,
@@ -1331,14 +1358,15 @@ export default function CalendarPage() {
             qc.invalidateQueries({ queryKey: ["appointments"] });
             toast({ title: t("recurring.seriesCreated"), description: t("recurring.seriesCreatedDesc", { count: (result as any).count }) });
           } catch (e: any) {
-            toast({ title: t("common.error"), description: describeError(e.message), variant: "destructive" });
+            toast({ title: t("common.error"), description: familyError(e), variant: "destructive" });
           }
         })();
-      } catch (e: any) { toast({ title: t("common.error"), description: describeError(e.message), variant: "destructive" }); }
+      } catch (e: any) { toast({ title: t("common.error"), description: familyError(e), variant: "destructive" }); }
     } else {
       try {
         const newApt = await createAppointment.mutateAsync({
           client_id: form.client_id, service_id: form.service_id,
+          ...participantFields(famPart),
           scheduled_at: `${form.date}T${form.time}:00Z`,
           duration_minutes: duration,
           price: Number(service?.price ?? 0),
@@ -1349,7 +1377,7 @@ export default function CalendarPage() {
         setServiceError(false);
         setCreateOpen(false);
         toast({ title: t("toast.appointmentCreated") });
-      } catch (e: any) { toast({ title: t("common.error"), description: describeError(e.message), variant: "destructive" }); }
+      } catch (e: any) { toast({ title: t("common.error"), description: familyError(e), variant: "destructive" }); }
     }
     } finally {
       submittingRef.current = false;
@@ -1373,10 +1401,21 @@ export default function CalendarPage() {
     setForm((f) => ({ ...f, date: f.date || practiceClock(profile?.timezone).dateKey, time: f.time || "09:00" }));
     const presetGroup = searchParams.get("groupId");
     if (presetGroup) { setIsGroupSession(true); setGroupId(presetGroup); }
+    // CHILD-07: "Schedule a parent meeting" on a child's card pre-fills the child and the guardians;
+    // the owner still chooses service and time, and the database re-checks every person on save.
+    const presetClient = searchParams.get("clientId");
+    if (presetClient && !presetGroup) {
+      const ids = (searchParams.get("guardians") ?? "").split(",").filter(Boolean);
+      setForm((f) => ({ ...f, client_id: presetClient }));
+      setFamPart(ids.length ? { includes_child: searchParams.get("child") !== "0", guardian_link_ids: ids } : CLIENT_ONLY);
+    }
     setCreateOpen(true);
     const next = new URLSearchParams(searchParams);
     next.delete("new");
     next.delete("groupId");
+    next.delete("clientId");
+    next.delete("guardians");
+    next.delete("child");
     setSearchParams(next, { replace: true });
   }, [searchParams, setSearchParams]);
   // Setup guide: jump to the day of a session the user should open themselves.
@@ -1951,7 +1990,7 @@ export default function CalendarPage() {
     } as Record<string, string>)[type] || t("settings.dayOff");
 
   const agendaName = (a: any) =>
-    a.group_session_id ? (a.group_sessions?.groups?.name || "") : a.clients?.name;
+    a.group_session_id ? (a.group_sessions?.groups?.name || "") : `${a.clients?.name ?? ""}${familySuffix(a)}`;
 
   const agendaContent = (
     <div className="bg-card rounded-xl border border-border animate-fade-in divide-y divide-border">
@@ -2267,6 +2306,9 @@ export default function CalendarPage() {
                             clients={activeClients}
                             value={form.client_id}
                             onChange={v => setForm(f => ({ ...f, client_id: v }))}
+                            guardianLinks={guardianLinks}
+                            participants={famPart}
+                            onPickParticipants={(_id, p) => setFamPart(p)}
                             placeholder={t("calendar.selectClient")}
                             triggerClassName={cn("flex-1 rounded-xl", D.field)}
                             onAddNew={() => setQaClientOpen(true)}
@@ -2278,6 +2320,12 @@ export default function CalendarPage() {
                           </Button>
                         </div>
                       )}
+                      <FamilyParticipantsField
+                        client={activeClients.find((c: any) => c.id === form.client_id)}
+                        links={guardianLinks}
+                        value={famPart}
+                        onChange={setFamPart}
+                      />
                     </div>
                   )}
 
@@ -2815,7 +2863,7 @@ export default function CalendarPage() {
                         const ss = getSessionStateStyle(apt);
                         const isGroupEvt = !!apt.group_session_id;
                         const groupName = apt.group_sessions?.groups?.name;
-                        const displayName = isGroupEvt && groupName ? groupName : apt.clients?.name;
+                        const displayName = isGroupEvt && groupName ? groupName : `${apt.clients?.name ?? ""}${familySuffix(apt)}`;
                         return (
                           <div
                             key={apt.id}
@@ -3050,7 +3098,7 @@ export default function CalendarPage() {
                             const groupName = (evt as any).group_sessions?.groups?.name;
                             const needsConfirmation = !isGroupEvt && client?.confirmation_required && evt.confirmation_status !== "confirmed";
                             const isConfirmed = !isGroupEvt && evt.confirmation_status === "confirmed";
-                            const displayName = (isGroupEvt && groupName ? groupName : (evt as any).clients?.name) || "";
+                            const displayName = (isGroupEvt && groupName ? groupName : `${(evt as any).clients?.name ?? ""}${familySuffix(evt)}`) || "";
                             const isNowEvt = isSessionInProgress(evt, nowMs);
                             // Split slot horizontally so concurrent events don't overlap (each is visible & clickable)
                             const total = events.length;

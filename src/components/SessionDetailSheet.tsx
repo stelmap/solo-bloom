@@ -15,6 +15,10 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { ClientPicker } from "@/components/ClientPicker";
+import { FamilyParticipantsField } from "@/components/calendar/FamilyParticipantsField";
+import { useGuardianLinks } from "@/hooks/useGuardians";
+import { childGuardianText, relationText } from "@/i18n/childGuardianText";
+import { CLIENT_ONLY, familyErrorCode, participantFields, participantLabel, participantNames, participantsFitClient, participantsOf, sameParticipants, type MeetingParticipants } from "@/lib/familyParticipants";
 import { DateTimePicker, DatePicker } from "@/components/ui/date-time-picker";
 import { format } from "date-fns";
 import { useDateLocale } from "@/lib/dateLocale";
@@ -226,6 +230,21 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
   const [editFocus, setEditFocus] = useState<null | "client" | "service">(null);
   const [priceKept, setPriceKept] = useState(false);
   const [editForm, setEditForm] = useState({ client_id: "", service_id: "", date: "", time: "", duration_minutes: "60", notes: "", price: 0, days_of_week: [1] as number[], interval_weeks: 1, price_override_reason: "" });
+
+  // CHILD-03: the people on this meeting. Written only when changed, so history is never replaced silently.
+  const [editPart, setEditPart] = useState<MeetingParticipants>(CLIENT_ONLY);
+  const { data: guardianLinks = [] } = useGuardianLinks();
+  const CT = childGuardianText(lang);
+  const guardianLinksById = useMemo(() => new Map(guardianLinks.map((l) => [l.id, l])), [guardianLinks]);
+  useEffect(() => {
+    // Only a deliberate move to another client drops the previous child's people; the saved ones are never reset here.
+    if (!editForm.client_id || editForm.client_id === apt?.client_id) return;
+    setEditPart((p) => (participantsFitClient(p, editForm.client_id, guardianLinks) ? p : CLIENT_ONLY));
+  }, [editForm.client_id, apt?.client_id, guardianLinks]);
+  const familyError = (e: any) => {
+    const code = familyErrorCode(e);
+    return code === "archived" ? CT.errParticipantArchived : code ? CT.errParticipants : describeError(e.message);
+  };
 
   // Completion (group participant billing) form
   const defaultMethodCode = useDefaultPaymentMethodCode();
@@ -498,6 +517,7 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
       price_override_reason: (apt as any).price_override_reason || "",
     });
     // Same defaults as Create: off, weekly, the meeting's own weekday, no end date.
+    setEditPart(participantsOf(apt));
     setRepeatOn(false); setRepeatInterval(1); setRepeatEnd("");
     setRepeatDays([repeatDayOf(`${yyyy}-${mm}-${dd}`)]);
     setMode("edit");
@@ -529,7 +549,8 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
         const untouched = editForm.client_id === apt.client_id && editForm.service_id === apt.service_id
           && new Date(`${editForm.date}T${editForm.time}:00Z`).getTime() === new Date(apt.scheduled_at).getTime()
           && Number(editForm.duration_minutes) === Number(apt.duration_minutes)
-          && editForm.price === Number(apt.price) && (editForm.notes || "") === (apt.notes || "");
+          && editForm.price === Number(apt.price) && (editForm.notes || "") === (apt.notes || "")
+          && !participantsChanged();
         if (!untouched) await saveSingleEdit();
         const result = await convertToSeries.mutateAsync({
           appointmentId: apt.id,
@@ -537,6 +558,7 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
             client_id: editForm.client_id, service_id: editForm.service_id,
             time: editForm.time, duration_minutes: Number(editForm.duration_minutes),
             price: editForm.price,
+            ...participantFields(editPart),
             recurrence_type: "weekly", interval_weeks: repeatInterval,
             days_of_week: repeatDays.length > 0 ? repeatDays : [repeatDayOf(editForm.date)],
             start_date: editForm.date, end_date: repeatEnd || undefined,
@@ -547,7 +569,7 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
         if (result.alreadySeries) toast({ title: t("toast.appointmentUpdated") });
         else toast({ title: t("recurring.seriesCreated"), description: t("recurring.seriesCreatedDesc", { count: result.count }) });
       } catch (e: any) {
-        toast({ title: t("common.error"), description: describeError(e.message), variant: "destructive" });
+        toast({ title: t("common.error"), description: familyError(e), variant: "destructive" });
       } finally {
         editSaveLock.current = false;
       }
@@ -558,7 +580,7 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
       setMode("view");
       toast({ title: t("toast.appointmentUpdated") });
     } catch (e: any) {
-      toast({ title: t("common.error"), description: describeError(e.message), variant: "destructive" });
+      toast({ title: t("common.error"), description: familyError(e), variant: "destructive" });
     }
   };
 
@@ -580,6 +602,10 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
     }
   };
 
+  /** True when the owner changed the people, or moved the meeting to another client. */
+  const participantsChanged = () => editForm.client_id !== apt.client_id || !sameParticipants(editPart, participantsOf(apt));
+  const changedParticipantFields = () => (participantsChanged() ? participantFields(editPart, true) : {});
+
   /** The ordinary edit of one meeting (unchanged): fields, then the price-change record. */
   const saveSingleEdit = async () => {
     {
@@ -593,6 +619,7 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
         duration_minutes: Number(editForm.duration_minutes),
         price: editForm.price, notes: editForm.notes || undefined,
         price_override_reason: overrideReason || undefined,
+        ...changedParticipantFields(),
       });
 
       if (priceChanged) {
@@ -622,6 +649,7 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
           scheduled_at: newScheduled.toISOString(),
           duration_minutes: Number(editForm.duration_minutes),
           price: editForm.price, notes: editForm.notes || undefined,
+          ...changedParticipantFields(),
         });
       } else {
         await editRecurring.mutateAsync({
@@ -630,6 +658,7 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
             client_id: editForm.client_id, service_id: editForm.service_id,
             ...(Number(editForm.duration_minutes) !== Number(apt.duration_minutes) ? { duration_minutes: Number(editForm.duration_minutes) } : {}),
             price: editForm.price, notes: editForm.notes || undefined,
+            ...changedParticipantFields(),
           },
           deltaMs: deltaMs !== 0 ? deltaMs : undefined,
           recurrenceUpdates: {
@@ -642,7 +671,7 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
       setMode("view");
       toast({ title: t("toast.appointmentUpdated") });
     } catch (e: any) {
-      toast({ title: t("common.error"), description: describeError(e.message), variant: "destructive" });
+      toast({ title: t("common.error"), description: familyError(e), variant: "destructive" });
     }
   };
 
@@ -981,6 +1010,10 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
               {isGroupSession && <Users className="h-5 w-5 shrink-0" />}
               <span className="min-w-0 break-words">
                 {isGroupSession ? (groupName || t("groups.groupSession")) : (apt.clients?.name || t("session.title"))}
+                {!isGroupSession && (() => {
+                  const label = participantLabel(participantsOf(apt), guardianLinksById, (l) => relationText(CT, l), CT);
+                  return label ? <span className="font-medium text-muted-foreground"> · {label}</span> : null;
+                })()}
               </span>
             </SheetTitle>
             <p data-testid="meeting-header-summary" className="text-sm text-muted-foreground">
@@ -1451,6 +1484,14 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
                     </span>
                   </div>
                 )}
+                {!isGroupSession && participantsOf(apt).guardian_link_ids.length > 0 && (
+                  <div className="flex justify-between gap-4" data-testid="meeting-participants">
+                    <span className="flex items-center gap-2.5 text-muted-foreground"><Users className="h-4 w-4" />{CT.participantsTitle}</span>
+                    <span className="text-right font-medium text-foreground">
+                      {participantNames(participantsOf(apt), apt.clients?.name ?? "", guardianLinksById, (l) => relationText(CT, l), CT).join(", ")}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between">
                   <span className="flex items-center gap-2.5 text-muted-foreground"><Tag className="h-4 w-4" />{t("calendar.service")}</span>
                   <span className="flex min-w-0 items-center justify-end gap-1">
@@ -1687,10 +1728,21 @@ export function SessionDetailSheet({ appointment: apt, open, onOpenChange, use12
                       clients={(clients as any[]).filter((c: any) => c.status !== "archived" || c.id === editForm.client_id)}
                       value={editForm.client_id}
                       onChange={v => setEditForm(f => ({ ...f, client_id: v }))}
+                      guardianLinks={isGroupSession ? undefined : guardianLinks}
+                      participants={editPart}
+                      onPickParticipants={isGroupSession ? undefined : (_id, p) => setEditPart(p)}
                     />
                   </div>
                 )}
               </div>
+                {!isGroupSession && (
+                  <FamilyParticipantsField
+                    client={(clients as any[]).find((c: any) => c.id === editForm.client_id)}
+                    links={guardianLinks}
+                    value={editPart}
+                    onChange={setEditPart}
+                  />
+                )}
               <div className="space-y-2">
                 <Label>{t("calendar.service")} *</Label>
                 <Select value={editForm.service_id} onValueChange={v => {

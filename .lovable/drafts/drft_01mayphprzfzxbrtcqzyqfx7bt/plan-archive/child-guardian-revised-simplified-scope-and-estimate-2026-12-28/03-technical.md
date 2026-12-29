@@ -1,0 +1,6 @@
+## Technical details
+
+- Package 2: `includes_child boolean default true` and `guardian_link_ids uuid[] default '{}'` on `appointments` and `recurring_rules`; a trigger accepts only active `client_guardians` links of the same owner and the same child and refuses an empty selection. Picker options are built from clients plus active guardian links; choosing one sets `client_id` to the child. Series generation in `useData.ts` and `extend_recurring_series` copy both columns. `getSessionKind` derives the family kind from the columns. No change to services, prices, income, expected payments, invoices or any group table.
+- Package 3: read-only grouping of the child's appointments by participant bucket, using each appointment's recorded `price`, `payment_status` and its existing income allocations. Pure function with unit tests for no double counting and bucket sum equal to card total.
+- Package 4: nullable `parent_meeting_every`, `parent_meeting_unit`, `parent_meeting_from`, `parent_meeting_guardian_link_ids` on `clients`; `counts_as_parent_meeting` on `appointments` (true for parents-only, opt-in for joint). Overdue computed from completed meetings; new `parentMeeting` key in `useNeedsAttention`.
+- Each package: one recorded migration in this draft with rollback, targeted unit and access checks, six languages, manual checklist.

@@ -1,9 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useGuardianLinks } from "@/hooks/useGuardians";
+import { childGuardianText, relationText } from "@/i18n/childGuardianText";
+import { participantLabel, participantsOf } from "@/lib/familyParticipants";
 import { useNavigate } from "react-router-dom";
 import {
   ArrowRight, BarChart3, Bell, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronUp, Clock, Coins,
-  ClipboardCheck, Inbox, Link2, Percent, Users, Wallet, CreditCard,
+  ClipboardCheck, Inbox, Link2, Percent, Users, UsersRound, Wallet, CreditCard,
 } from "lucide-react";
+import { useParentMeetingsDue } from "@/hooks/useParentMeetingsDue";
+import { parentWorkText } from "@/i18n/parentWorkText";
 import { cn } from "@/lib/utils";
 import { practiceClock, calendarDate } from "@/lib/calendarClock";
 import { useLanguage } from "@/i18n/LanguageContext";
@@ -46,6 +51,10 @@ function SectionError({ text, retryLabel, retry }: { text: string; retryLabel: s
 
 export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
   const { lang } = useLanguage();
+  // CHILD-03: the people of a family meeting after the child's name (display only).
+  const { data: guardianLinks = [] } = useGuardianLinks();
+  const FT = childGuardianText(lang);
+  const guardianLinksById = useMemo(() => new Map(guardianLinks.map((l) => [l.id, l])), [guardianLinks]);
   const D = dashboardText(lang);
   const { symbol: cs } = useCurrency();
   const money = (n: number) => `${cs}${Number(n || 0).toLocaleString(lang)}`;
@@ -195,6 +204,8 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
     return out.sort((a, b) => a.balance - b.balance);
   }, [allClients, prepaid]);
 
+  const parentsDue = useParentMeetingsDue();
+  const PW = parentWorkText(lang);
   type Row = { id: string; title: string; meta: string; amount?: string; onClick: () => void; action?: string };
   const categories = [
     {
@@ -221,6 +232,12 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
       limit: unpaidView.rows.length, canViewAll: unpaidView.canViewAll,
       footer: unpaidView.capped ? `${fill(D.shownOf, { a: unpaidView.rows.length, n: unpaidView.total })} · ${D.unpaidLocked}` : undefined,
       rows: unpaidView.rows.map<Row>((r) => ({ id: r.id, title: r.name, meta: shortDate(r.scheduled_at), amount: money(r.remaining), onClick: () => onOpenWidget("unpaid_sessions", UNPAID_PATH) })),
+    },
+    {
+      // CHILD-07: one row per child with a due parent meeting. Every row is listed (the block scrolls), so none is hidden behind a link.
+      key: "parentMeetings", icon: UsersRound, tone: "text-primary bg-primary/10", title: PW.attentionCategory, count: parentsDue.length, sub: PW.dueNow,
+      viewAll: "/clients", limit: parentsDue.length,
+      rows: parentsDue.map<Row>((d) => ({ id: d.id, title: d.name, meta: d.summary, action: d.needsBooking ? D.schedule : undefined, onClick: () => onOpenWidget("parent_meeting_due", d.path) })),
     },
     {
       key: "noNext", icon: Users, tone: "text-primary bg-primary/10", title: D.noNext, count: noNext.length, sub: D.noNextSub,
@@ -322,7 +339,9 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
                     const isGroup = !!a.group_session_id;
                     const groupName = a.group_sessions?.groups?.name ?? a.canonical_group_sessions?.[0]?.groups?.name;
                     const life = meetingLifecycle(a.status);
-                    const title = (isGroup ? (groupName ? `${D.group}: ${groupName}` : a.clients?.name) : a.clients?.name ?? groupName) ?? "—";
+                    const baseTitle = (isGroup ? (groupName ? `${D.group}: ${groupName}` : a.clients?.name) : a.clients?.name ?? groupName) ?? "—";
+                    const family = isGroup ? "" : participantLabel(participantsOf(a), guardianLinksById, (l) => relationText(FT, l), FT);
+                    const title = family ? `${baseTitle} · ${family}` : baseTitle;
                     return (
                       <li key={a.id} data-testid="today-row">
                         <button
@@ -457,7 +476,7 @@ export function UnifiedDashboard({ stats, onOpenWidget }: Props) {
                         </ul>
                         {c.note && <p data-testid={`att-${c.key}-note`} className="px-3 py-2 text-xs text-muted-foreground border-t border-border">{c.note}</p>}
                         {c.footer && <p data-testid={`att-${c.key}-footer`} className="px-3 py-2 text-xs font-medium text-muted-foreground border-t border-border">{c.footer}</p>}
-                        {(c.key === "unpaid" ? !!c.canViewAll && c.count > 0 : c.count > 5) && (
+                        {(c.key === "unpaid" ? !!c.canViewAll && c.count > 0 : c.count > (c.limit ?? 5)) && (
                           <button data-testid={`att-${c.key}-view-all`} onClick={() => onOpenWidget(`${c.key}_view_all`, c.viewAll)} className="w-full px-3 py-2 text-xs font-semibold text-primary text-left border-t border-border hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                             {D.viewAll}{c.key === "unpaid" ? "" : ` (${c.count})`}
                           </button>

@@ -358,6 +358,34 @@
       "when": 1798481275838,
       "tag": "0050_group_registration_email_history",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1798559535405,
+      "tag": "0051_child_01_02_child_flag_and_guardian_contacts",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1798559535406,
+      "tag": "0052_child_03_meeting_participants",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1798559535407,
+      "tag": "0053_child_07_parent_work",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1798559535408,
+      "tag": "0054_child_07_parent_meeting_per_guardian",
+      "breakpoints": true
     }
   ]
 }

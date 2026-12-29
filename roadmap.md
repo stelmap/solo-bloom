@@ -18,10 +18,24 @@
 - [ ] 6 SEO-01: queued. Stage 1 audit of 3 consented profile addresses (owner to name them); sitemap is a static file with one profile.
 - Held, not part of this queue: OPT-01 / OPT-01-R, CHILD, P1/P2.
 
-## CHILD Child & Guardian Management — plan approved 21 December 2026 (nothing built or applied)
-- [x] WP 0: discovery, plan and estimates in docs/children/CHILD-00-discovery-and-plan.md; MVP database change and rollback prepared in docs/children/ (not applied).
-- [ ] WP 1–5 (MVP: child flag, guardians, meeting subtype, display, parent-meeting alert): waits on owner's go to apply the database change (it reaches the live database) and on the ten decisions (defaults listed in the plan).
-- [ ] WP 6–10 (messages, documents, payer/invoice, analytics, adult transition, public booking): later phases, each on separate approval.
+## CHILD Child & Guardian Management — started 28 December 2026 in the draft «CHILD-01–12 · Батьки та опікуни» (nothing live)
+- [x] WP 0: discovery and plan in docs/children/CHILD-00-discovery-and-plan.md.
+- [x] Package 1 — CHILD-01, CHILD-02, foundation for CHILD-10: child mark + date of birth, guardian contacts, per-child links and permissions, archive with history, client form/card/list. Details, checklist and rollback in docs/children/CHILD-01-02/. Waits on owner's manual review.
+- [x] Package 2 (simplified plan, commit 132cbd02) — family lines in the meeting picker, one or several people on ONE meeting on the child's card, kept through series, edits and the nightly continuation, shown on Calendar, Today and the meeting card. Details, checklist and rollback in docs/children/CHILD-03/. Waits on owner's manual review.
+- [x] Package 3 — child / parent / joint views and payment metrics, including paid-ahead correction b45e10e5; owner review remains.
+- [x] Package 4 — per-guardian rhythm and shared due selector, Dashboard category correction 9838d378; owner review remains.
+- [ ] Only on separate request: messages to authorised guardians (10–16 credits est.), payer's name on the invoice (5–8). Until then nothing is sent to guardian contacts.
+- [ ] Deferred from the full specification (no work planned): items below.
+- [ ] CHILD-05 payer + immutable invoice billing snapshot; child keeps client_id and one balance; existing partial/prepay/refund/invoice rules unchanged.
+- [ ] CHILD-06 recipient resolver for explicitly authorised guardians (manual and automatic reminders, confirmations, cancellations), dedup, no leakage. Until then nothing is sent to guardian contacts.
+- [ ] CHILD-07 optional parent-meeting cadence (weeks/months, start date; only meetings actually held count; joint only by opt-in).
+- [ ] CHILD-08 Needs Attention row (Dashboard + Calendar), one per child, next scheduled meeting, hidden for archived.
+- [ ] CHILD-09 consent documents linked to child and authorised signatory with snapshot; no automatic legal authority.
+- [ ] CHILD-10 remainder: managing reusable contacts across the practice (package 1 already lets a sibling reuse a contact by explicit choice).
+- [ ] CHILD-11 analytics: one child = one client, breakdown by subtype.
+- [ ] CHILD-12 manual adult transition keeping history, re-confirming or removing guardian access.
+- [ ] Public booking identity split (no merging by shared email); account export/deletion lists to include the two new tables.
+- [ ] Every production database change, merge and publish: separate owner approval.
 
 ## CAL-UX-04 calendar blockers — 16 December 2026 (preview only, no live migrations)
 - [x] Three separately reviewable packages in docs/calendar/CAL-UX-04/ (colour, cancellation notice, cancellation-fee status) with SQL, rollback, impact, acceptance tests; PAY-01 receipt dependency reviewed in its README. Nothing applied.
@@ -361,3 +375,7 @@ Implementation delegated to the separate “Real interactive product experience�
 - CAL-YEAR-01 (rolled out live 2026-12-22): 3 repeating series are held, each with a single moved meeting — waits on the owner: continue at the series time, or at the moved time. Details in docs/calendar/CAL-YEAR-01/README.md.
 
 - FIN-INCOME-CLIENT-01 (Preview): Client column and whole-period filter/search/sort in Confirmed income done and tested on made-up data; waits on owner approval to publish.
+
+- CHILD packages 3+4 (draft only): Parents tab, child / parents / joint views, private parent-work notes, per-guardian parent-meeting reminder (any N) + Needs attention built and unit/access tested (docs/children/CHILD-07/README.md). Waiting: owner's manual review (14 steps), separate approval of the data change, refresh against the merged Groups work, accept/publish. Deferred on request only: guardian messages, payer on invoice, time-based reminder.
+
+- CHILD refresh 29 December: latest app changes reconciled in this draft only; no acceptance, deployment or live data changes. Local Groups history RPC remains unavailable; generated type annotation could not be merged without regeneration. Calendar attention panel, prepaid-label/pagination/forecast findings remain outside scope.

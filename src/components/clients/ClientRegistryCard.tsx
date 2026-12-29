@@ -1,5 +1,5 @@
 import { memo, type ReactNode } from "react";
-import { Phone, Mail, MoreVertical, Archive, ArchiveRestore, Trash2 } from "lucide-react";
+import { Phone, Mail, Users, MoreVertical, Archive, ArchiveRestore, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
@@ -22,12 +22,14 @@ const getArchiveReasonVariant = (reason: string): "default" | "secondary" | "des
   }
 };
 
-export const ClientRegistryCard = memo(({ client, onNavigate, onDelete, onArchive, onUnarchive, t, badge }: {
+export const ClientRegistryCard = memo(({ client, onNavigate, onDelete, onArchive, onUnarchive, t, badge, childBadge, guardians }: {
   client: any; onNavigate: (id: string) => void;
   onDelete?: (id: string) => void;
   onArchive?: (client: any) => void;
   onUnarchive?: (id: string) => void;
   t: any; badge?: ReactNode;
+  /** CHILD-01: label shown when the client is a child, and the summary of active guardian contacts. */
+  childBadge?: string; guardians?: string;
 }) => {
   const isArchived = client.status === "archived";
   return (
@@ -72,6 +74,7 @@ export const ClientRegistryCard = memo(({ client, onNavigate, onDelete, onArchiv
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2 flex-wrap">
           <h3 className="font-semibold text-foreground truncate">{client.name}</h3>
+          {childBadge && <Badge variant="outline" className="text-[10px]">{childBadge}</Badge>}
           {badge}
           {isArchived && (
             <Badge variant={getArchiveReasonVariant(client.archive_reason)} className="text-[10px]">
@@ -84,6 +87,7 @@ export const ClientRegistryCard = memo(({ client, onNavigate, onDelete, onArchiv
     <div className="space-y-1.5 text-sm">
       {client.phone && <div className="flex items-center gap-2 text-muted-foreground"><Phone className="h-3.5 w-3.5" /><span className="truncate">{client.phone}</span></div>}
       {client.email && <div className="flex items-center gap-2 text-muted-foreground"><Mail className="h-3.5 w-3.5" /><span className="truncate">{client.email}</span></div>}
+      {guardians && <div className="flex items-center gap-2 text-muted-foreground" data-testid="guardian-summary"><Users className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{guardians}</span></div>}
       
     </div>
     {client.notes && <p className="mt-3 text-xs text-muted-foreground bg-muted/50 rounded-md p-2 line-clamp-2">📝 {client.notes}</p>}

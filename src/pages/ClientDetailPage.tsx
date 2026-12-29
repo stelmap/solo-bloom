@@ -5,12 +5,22 @@ import { ChevronDown as FxChevronDown } from "lucide-react";
 import { SourcePicker, type SourceValue } from "@/components/sources/SourcePicker";
 import { clientImportCopy } from "@/lib/clientExcelImportCopy";
 import { PrepaidSessionsCard } from "@/components/clients/PrepaidSessionsCard";
-import { useParams, useNavigate, Link } from "react-router-dom";
+import { useParams, useNavigate, useSearchParams, Link } from "react-router-dom";
 import { AppLayout } from "@/components/AppLayout";
 import { SessionDetailSheet } from "@/components/SessionDetailSheet";
 import { ClientNotesCard } from "@/components/ClientNotesCard";
 import { LastSessionNotesCard } from "@/components/LastSessionNotesCard";
 import { ClientAgreementsCard } from "@/components/ClientAgreementsCard";
+import { ChildFields, todayIso } from "@/components/clients/ChildFields";
+import { GuardiansCard } from "@/components/clients/GuardiansCard";
+import { childGuardianText, relationText } from "@/i18n/childGuardianText";
+import { parentWorkText } from "@/i18n/parentWorkText";
+import { ParentsTab } from "@/components/clients/ParentsTab";
+import { useGuardianLinks } from "@/hooks/useGuardians";
+import { participantLabel, participantsOf } from "@/lib/familyParticipants";
+import { byKind, meetingKind, type KindFilter, receiptsByMeeting } from "@/lib/parentWork";
+import { ageOn, validDateOfBirth } from "@/lib/childGuardians";
+import { CHILD_UI_ENABLED } from "@/lib/featureVisibility";
 import { ClientLanguageSelect } from "@/components/ClientLanguageSelect";
 import { CLIENT_LANGUAGES, type ClientLanguage } from "@/lib/clientLanguage";
 
@@ -83,7 +93,7 @@ export default function ClientDetailPage() {
   const updateClient = useUpdateClient();
   const deleteClient = useDeleteClient();
   const unarchiveClient = useUnarchiveClient();
-  const { data: appointments = [] } = useClientAppointments(id);
+  const { data: appointments = [], isLoading: aptsLoading, isError: aptsError } = useClientAppointments(id);
   const { data: notes = [] } = useClientNotes(id);
   const createNote = useCreateClientNote();
   const deleteNote = useDeleteClientNote();
@@ -93,9 +103,17 @@ export default function ClientDetailPage() {
   const { data: profile } = useProfile();
   const { data: priceHistory = [] } = useClientPriceHistory(id);
   const createPriceChange = useCreatePriceChange();
-  const { data: clientIncome = [] } = useClientIncome(id);
+  const { data: clientIncome = [], isLoading: incomeLoading, isError: incomeError } = useClientIncome(id);
   const { data: supervisionCount = 0 } = useSupervisionCount(id);
   const { data: clientSupervisions = [] } = useSupervisions(id);
+  // CHILD-07: child / parents / joint views. Adults never load guardian links and see no change.
+  const isChild = CHILD_UI_ENABLED && !!(client as any)?.is_child;
+  const { data: allGuardianLinks = [] } = useGuardianLinks(isChild);
+  const childLinks = useMemo(() => (isChild ? allGuardianLinks.filter((l) => l.client_id === id) : []), [isChild, allGuardianLinks, id]);
+  const childLinksById = useMemo(() => new Map(childLinks.map((l) => [l.id, l])), [childLinks]);
+  const PT = parentWorkText(lang);
+  const [kindFilter, setKindFilter] = useState<KindFilter>("all");
+  const [searchParams] = useSearchParams();
 
   const [editOpen, setEditOpen] = useState(false);
   const [editEmailError, setEditEmailError] = useState<string | null>(null);
@@ -109,12 +127,12 @@ export default function ClientDetailPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [acq, setAcq] = useState<SourceValue>({ source_id: null, campaign_id: null });
   const { data: clientSourcesList = [] } = useClientSources();
-  const [editForm, setEditForm] = useState<{ name: string; phone: string; email: string; notes: string; telegram: string; notification_preference: string; confirmation_required: boolean; pricing_mode: string; base_price: string; billing_address: string; billing_country: string; billing_tax_id: string; billing_company_name: string; communication_language: "" | ClientLanguage; flexible_session_price: boolean }>({ name: "", phone: "", email: "", notes: "", telegram: "", notification_preference: "no_reminder", confirmation_required: false, pricing_mode: "fixed", base_price: "", billing_address: "", billing_country: "", billing_tax_id: "", billing_company_name: "", communication_language: "", flexible_session_price: false });
+  const [editForm, setEditForm] = useState<{ name: string; phone: string; email: string; notes: string; telegram: string; notification_preference: string; confirmation_required: boolean; pricing_mode: string; base_price: string; billing_address: string; billing_country: string; billing_tax_id: string; billing_company_name: string; communication_language: "" | ClientLanguage; flexible_session_price: boolean; is_child: boolean; date_of_birth: string }>({ is_child: false, date_of_birth: "", name: "", phone: "", email: "", notes: "", telegram: "", notification_preference: "no_reminder", confirmation_required: false, pricing_mode: "fixed", base_price: "", billing_address: "", billing_country: "", billing_tax_id: "", billing_company_name: "", communication_language: "", flexible_session_price: false });
   const [sessionApt, setSessionApt] = useState<any>(null);
   const [sessionSheetOpen, setSessionSheetOpen] = useState(false);
   type StatFilter = "all" | "completed" | "paid" | "awaiting" | "cancelled" | "prepaid" | "supervision";
   const [statFilter, setStatFilter] = useState<StatFilter>("all");
-  const [activeTab, setActiveTab] = useState<"overview" | "sessions" | "agreements" | "finance" | "files">("overview");
+  const [activeTab, setActiveTab] = useState<"overview" | "sessions" | "agreements" | "finance" | "files" | "parents">(searchParams.get("tab") === "parents" ? "parents" : "overview");
   const PAGE_SIZE = 20;
   const [page, setPage] = useState(1);
   const setFilter = (f: StatFilter) => { setStatFilter(f); setPage(1); };
@@ -174,7 +192,7 @@ export default function ClientDetailPage() {
   }, [id, creditBalance, appointments]);
 
 
-  const { data: clientAllocs = [] } = useClientAllocations(id);
+  const { data: clientAllocs = [], isLoading: allocsLoading, isError: allocsError } = useClientAllocations(id);
   const allocByApt = useMemo(() => {
     const map: Record<string, { paid: number; minDate: string | null }> = {};
     for (const a of clientAllocs as any[]) {
@@ -317,6 +335,7 @@ export default function ClientDetailPage() {
       default: return realSorted;
     }
   }, [sortedAppointments, statFilter, balanceComputation]);
+  const shownAppointments = useMemo(() => (isChild ? byKind(filteredAppointments, kindFilter) : filteredAppointments), [isChild, filteredAppointments, kindFilter]);
 
   const filterLabelMap: Record<StatFilter, string> = {
     all: t("clientDetail.totalSessions"),
@@ -350,6 +369,8 @@ export default function ClientDetailPage() {
       billing_company_name: (client as any).billing_company_name || "",
       communication_language: (CLIENT_LANGUAGES as readonly string[]).includes((client as any).communication_language) ? (client as any).communication_language as ClientLanguage : "",
       flexible_session_price: !!(client as any).flexible_session_price,
+      is_child: !!(client as any).is_child,
+      date_of_birth: (client as any).date_of_birth || "",
     });
     setThirdPartyPayer(
       !!((client as any).billing_company_name || (client as any).billing_address || (client as any).billing_tax_id),
@@ -365,6 +386,10 @@ export default function ClientDetailPage() {
     }
     if (!editForm.communication_language) {
       toast({ title: t("clientLang.required"), variant: "destructive" });
+      return;
+    }
+    if (editForm.is_child && !validDateOfBirth(editForm.date_of_birth, todayIso())) {
+      toast({ title: childGuardianText(lang).dobInvalid, variant: "destructive" });
       return;
     }
     try {
@@ -386,6 +411,8 @@ export default function ClientDetailPage() {
         billing_company_name: editForm.billing_company_name || undefined,
         communication_language: editForm.communication_language || undefined,
         flexible_session_price: editForm.flexible_session_price,
+        // the date of birth is kept when the mark is removed, so nothing is lost by an accidental click
+        ...(CHILD_UI_ENABLED ? { is_child: editForm.is_child, date_of_birth: editForm.date_of_birth || null } : {}),
         ...acq,
       } as any);
 
@@ -546,6 +573,10 @@ export default function ClientDetailPage() {
             </div>
             <p className="text-xs text-muted-foreground truncate">
               {apt.services?.name ?? "—"} · {apt.duration_minutes} {t("common.min")}
+              {isChild && !apt.group_session_id && (() => {
+                const who = participantLabel(participantsOf(apt), childLinksById, (l) => relationText(childGuardianText(lang), l), childGuardianText(lang));
+                return who ? <span className="font-medium text-foreground"> · {who}</span> : null;
+              })()}
             </p>
           </div>
           <div className="flex flex-col items-end gap-1 shrink-0">
@@ -570,6 +601,9 @@ export default function ClientDetailPage() {
     );
   };
 
+  // A child's Overview lists only meetings with the child alone; parent and joint ones live on the Parents tab.
+  const overviewUpcoming = isChild ? byKind(upcomingSessions as any[], "client") : (upcomingSessions as any[]);
+  const overviewRecent = (isChild ? byKind(pastSessions as any[], "client") : (pastSessions as any[])).filter(isRealSession);
   const { outstanding } = balanceComputation;
   const financeTiles = (
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -641,6 +675,12 @@ export default function ClientDetailPage() {
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-2xl font-bold text-foreground break-words">{client.name}</h1>
+              {CHILD_UI_ENABLED && (client as any).is_child && (
+                <Badge variant="outline" data-testid="child-badge">
+                  {childGuardianText(lang).childBadge}
+                  {ageOn((client as any).date_of_birth, todayIso()) != null && ` · ${childGuardianText(lang).age(ageOn((client as any).date_of_birth, todayIso())!)}`}
+                </Badge>
+              )}
               {client.status === "archived" && <Badge variant="secondary">{t("archive.badge")}</Badge>}
             </div>
             <div className="flex items-center gap-x-4 gap-y-1 flex-wrap text-sm text-muted-foreground mt-1">
@@ -714,6 +754,7 @@ export default function ClientDetailPage() {
             <TabsTrigger value="agreements">{t("ov.tab.agreements")}</TabsTrigger>
             <TabsTrigger value="finance">{t("ov.tab.finance")}</TabsTrigger>
             <TabsTrigger value="files">{t("ov.tab.files")}</TabsTrigger>
+            {isChild && <TabsTrigger value="parents">{PT.tab}</TabsTrigger>}
           </TabsList>
 
           {/* ---------- Overview ---------- */}
@@ -724,19 +765,19 @@ export default function ClientDetailPage() {
                 <div className="bg-card rounded-xl border border-border p-5 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="font-semibold text-foreground flex items-center gap-2">
-                      <Calendar className="h-4 w-4 text-primary" /> {t("ov.upcoming")}
+                      <Calendar className="h-4 w-4 text-primary" /> {isChild ? PT.upcomingChild : t("ov.upcoming")}
                     </h3>
-                    {(upcomingSessions as any[]).length > 3 && (
+                    {overviewUpcoming.length > 3 && (
                       <Button variant="ghost" size="sm" onClick={() => setActiveTab("sessions")}>
                         {t("ov.viewAll")} <ChevronRight className="h-3.5 w-3.5 ml-1" />
                       </Button>
                     )}
                   </div>
-                  {(upcomingSessions as any[]).length === 0 ? (
-                    <p className="text-sm text-muted-foreground py-2">{t("ov.noUpcoming")}</p>
+                  {overviewUpcoming.length === 0 ? (
+                    <p className="text-sm text-muted-foreground py-2">{isChild ? PT.noUpcomingChild : t("ov.noUpcoming")}</p>
                   ) : (
                     <div className="space-y-2">
-                      {(upcomingSessions as any[]).slice(0, 3).map((apt, i) => renderSessionRow(apt, { highlight: i === 0 }))}
+                      {overviewUpcoming.slice(0, 3).map((apt, i) => renderSessionRow(apt, { highlight: i === 0 }))}
                     </div>
                   )}
                 </div>
@@ -745,17 +786,17 @@ export default function ClientDetailPage() {
                 <div className="bg-card rounded-xl border border-border p-5 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="font-semibold text-foreground flex items-center gap-2">
-                      <History className="h-4 w-4 text-primary" /> {t("ov.recent")}
+                      <History className="h-4 w-4 text-primary" /> {isChild ? PT.recentChild : t("ov.recent")}
                     </h3>
                     <Button variant="ghost" size="sm" onClick={() => setActiveTab("sessions")}>
                       {t("ov.viewAll")} <ChevronRight className="h-3.5 w-3.5 ml-1" />
                     </Button>
                   </div>
-                  {(pastSessions as any[]).filter(isRealSession).length === 0 ? (
-                    <p className="text-sm text-muted-foreground py-2">{t("ov.noRecent")}</p>
+                  {overviewRecent.length === 0 ? (
+                    <p className="text-sm text-muted-foreground py-2">{isChild ? PT.noRecentChild : t("ov.noRecent")}</p>
                   ) : (
                     <div className="space-y-2">
-                      {(pastSessions as any[]).filter(isRealSession).slice(0, 5).map((apt) => renderSessionRow(apt, { highlight: false }))}
+                      {overviewRecent.slice(0, 5).map((apt) => renderSessionRow(apt, { highlight: false }))}
                     </div>
                   )}
                 </div>
@@ -810,6 +851,7 @@ export default function ClientDetailPage() {
               </div>
 
               <div className="space-y-6">
+                {CHILD_UI_ENABLED && (client as any).is_child && <GuardiansCard clientId={id!} readOnly={isDemoMode} />}
                 {!isDemoMode && <ClientNotesCard client={client as any} mode="preview" inlineEdit collapsible />}
                 {!isDemoMode && <ClientAgreementsCard clientId={id!} clientEmail={(client as any).email ?? null} clientName={client.name} maxItems={1} />}
                 {!isDemoMode && <LastSessionNotesCard clientId={id!} />}
@@ -822,7 +864,7 @@ export default function ClientDetailPage() {
             {statCards}
             <div className="bg-card rounded-xl border border-border p-5 space-y-4 flex flex-col w-full">
               {(() => {
-                const totalForFilter = statFilter === "supervision" ? (clientSupervisions as any[]).length : filteredAppointments.length;
+                const totalForFilter = statFilter === "supervision" ? (clientSupervisions as any[]).length : shownAppointments.length;
                 const labelLower = (statFilter === "all" ? t("dashboard.sessions") : filterLabelMap[statFilter]).toLowerCase();
                 const totalPages = Math.max(1, Math.ceil(totalForFilter / PAGE_SIZE));
                 const safePage = Math.min(page, totalPages);
@@ -840,6 +882,18 @@ export default function ClientDetailPage() {
                 );
               })()}
 
+              {isChild && statFilter !== "supervision" && (
+                <div className="flex flex-wrap gap-1.5" role="group" aria-label={PT.tab}>
+                  {(["all", "client", "guardians", "joint"] as KindFilter[]).map((k) => (
+                    <Button key={k} size="sm" variant={kindFilter === k ? "default" : "outline"} className="h-7 text-xs"
+                      onClick={() => { setKindFilter(k); setPage(1); }}>
+                      {k === "all" ? PT.filterAll : k === "client" ? PT.filterChild : k === "guardians" ? PT.filterParents : PT.filterJoint}
+                      {" · "}{byKind(filteredAppointments, k).length}
+                    </Button>
+                  ))}
+                </div>
+              )}
+
               {statFilter !== "all" && (
                 <div className="flex items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2">
                   <span className="text-xs text-foreground">
@@ -853,7 +907,7 @@ export default function ClientDetailPage() {
 
               {(() => {
                 const isSup = statFilter === "supervision";
-                const fullList: any[] = isSup ? (clientSupervisions as any[]) : filteredAppointments;
+                const fullList: any[] = isSup ? (clientSupervisions as any[]) : shownAppointments;
                 const total = fullList.length;
                 const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
                 const safePage = Math.min(page, totalPages);
@@ -907,6 +961,25 @@ export default function ClientDetailPage() {
               })()}
             </div>
           </TabsContent>
+
+          {/* ---------- Parents (child clients only) ---------- */}
+          {isChild && (
+            <TabsContent value="parents" className="mt-0">
+              <ParentsTab
+                clientId={id!}
+                appointments={appointments as any[]}
+                links={childLinks}
+                paidByApt={receiptsByMeeting(clientAllocs as any[], clientIncome as any[])}
+                moneyLoading={aptsLoading || allocsLoading || incomeLoading}
+                moneyError={aptsError || allocsError || incomeError}
+                coveredIds={balanceComputation.autoCoveredApptIds}
+                currency={cs}
+                statusLabels={Object.fromEntries(Object.entries(SESSION_STATUS_STYLES).map(([k, v]) => [k, v.label]))}
+                renderRow={(apt) => renderSessionRow(apt, { highlight: false })}
+                readOnly={isDemoMode}
+              />
+            </TabsContent>
+          )}
 
           {/* ---------- Agreements ---------- */}
           <TabsContent value="agreements" className="space-y-6 mt-0">
@@ -1079,6 +1152,20 @@ export default function ClientDetailPage() {
               <h4 className="text-sm font-semibold text-foreground">{fxText("contacts")}</h4>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-2 sm:col-span-2"><Label>{t("common.name")} *</Label><Input value={editForm.name} onChange={e => setEditForm(f => ({ ...f, name: e.target.value }))} /></div>
+                {CHILD_UI_ENABLED && (
+                  <div className="sm:col-span-2">
+                    <ChildFields
+                      idPrefix="edit-client"
+                      value={{ is_child: editForm.is_child, date_of_birth: editForm.date_of_birth }}
+                      note={editForm.is_child && !(client as any).is_child ? childGuardianText(lang).childRemindersOff : undefined}
+                      onChange={(v) => setEditForm(f => ({
+                        ...f, ...v,
+                        // marking a client as a child switches email invitations off; the owner can switch them back on below
+                        ...(v.is_child && !f.is_child ? { confirmation_required: false, notification_preference: "no_reminder" } : {}),
+                      }))}
+                    />
+                  </div>
+                )}
                 <div className="space-y-2"><Label>{t("common.phone")}</Label><Input value={editForm.phone} onChange={e => setEditForm(f => ({ ...f, phone: e.target.value }))} /></div>
                 <div className="space-y-2">
                   <Label>{t("common.email")}</Label>

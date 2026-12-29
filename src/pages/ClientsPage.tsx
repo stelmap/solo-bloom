@@ -33,6 +33,11 @@ import { ListSkeleton } from "@/components/ListSkeleton";
 import { ClientLanguageSelect } from "@/components/ClientLanguageSelect";
 import { describeError } from "@/lib/errorMessages";
 import { isValidOptionalEmail } from "@/lib/validateEmail";
+import { ChildFields, EMPTY_FIRST_GUARDIAN, todayIso, type ChildValue, type FirstGuardianValue } from "@/components/clients/ChildFields";
+import { useAddGuardian, useGuardianLinks } from "@/hooks/useGuardians";
+import { childGuardianText } from "@/i18n/childGuardianText";
+import { guardianInputError, guardianSummary, validDateOfBirth, type GuardianLink } from "@/lib/childGuardians";
+import { CHILD_UI_ENABLED } from "@/lib/featureVisibility";
 
 
 export default function ClientsPage() {
@@ -60,6 +65,20 @@ export default function ClientsPage() {
   const [emailError, setEmailError] = useState<string | null>(null);
   const [form, setForm] = useState<{ name: string; phone: string; email: string; notes: string; telegram: string; communication_language: "" | "uk" | "ru" | "en" | "pl" | "fr" }>({ name: "", phone: "", email: "", notes: "", telegram: "", communication_language: "" });
   const [acq, setAcq] = useState<SourceValue>({ source_id: null, campaign_id: null, referred_by_client_id: null, referred_by_name: null });
+  const [child, setChild] = useState<ChildValue>({ is_child: false, date_of_birth: "" });
+  const [firstGuardian, setFirstGuardian] = useState<FirstGuardianValue>(EMPTY_FIRST_GUARDIAN);
+  const addGuardian = useAddGuardian();
+  const CT = childGuardianText(lang);
+  const { data: guardianLinks = [] } = useGuardianLinks();
+  // child id -> "Name (relation), …" of active contacts; archived links never appear
+  const guardiansByClient = useMemo(() => {
+    const byClient = new Map<string, GuardianLink[]>();
+    for (const l of guardianLinks) byClient.set(l.client_id, [...(byClient.get(l.client_id) ?? []), l]);
+    const out = new Map<string, string>();
+    const T = childGuardianText(lang);
+    byClient.forEach((ls, id) => out.set(id, guardianSummary(ls, (l) => (l.relationship === "other" && l.relationship_other) || T.rel[l.relationship])));
+    return out;
+  }, [guardianLinks, lang]);
 
   const debouncedSearch = useDebouncedValue(search, 200);
   const counts = {
@@ -186,6 +205,7 @@ export default function ClientsPage() {
         c.email,
         c.telegram,
         clientServices.get(c.id) || "",
+        c.is_child ? guardiansByClient.get(c.id) || "" : "",
       ].filter(Boolean).join(" ").toLowerCase();
       return hay.includes(q);
     });
@@ -209,8 +229,34 @@ export default function ClientsPage() {
       toast({ title: t("clientLang.required"), variant: "destructive" });
       return;
     }
+    const withGuardian = child.is_child && !!firstGuardian.full_name.trim();
+    if (child.is_child && !validDateOfBirth(child.date_of_birth, todayIso())) {
+      toast({ title: CT.dobInvalid, variant: "destructive" });
+      return;
+    }
+    if (withGuardian) {
+      const bad = guardianInputError(firstGuardian);
+      if (bad) { toast({ title: bad === "name" ? CT.errName : CT.errEmail, variant: "destructive" }); return; }
+    }
     try {
-      await createClient.mutateAsync({ ...form, ...acq });
+      const created: any = await createClient.mutateAsync({
+        ...form, ...acq,
+        ...(child.is_child ? { is_child: true, date_of_birth: child.date_of_birth || null } : {}),
+      });
+      if (withGuardian && created?.id) {
+        try {
+          // the first contact is saved with no permission ticked: permissions are always an explicit choice
+          await addGuardian.mutateAsync({
+            clientId: created.id,
+            contact: { full_name: firstGuardian.full_name, email: firstGuardian.email, phone: firstGuardian.phone, communication_language: null, notes: "" },
+            link: { relationship: firstGuardian.relationship },
+          });
+        } catch {
+          toast({ title: CT.guardianNotSaved, variant: "destructive" });
+        }
+      }
+      setChild({ is_child: false, date_of_birth: "" });
+      setFirstGuardian(EMPTY_FIRST_GUARDIAN);
       setForm({ name: "", phone: "", email: "", notes: "", telegram: "", communication_language: "" });
       setAcq({ source_id: null, campaign_id: null, referred_by_client_id: null, referred_by_name: null });
       setEmailError(null);
@@ -286,6 +332,7 @@ export default function ClientsPage() {
               <div className="space-y-4">
                 <h4 className="text-sm font-semibold text-foreground">{fxText("contacts")}</h4>
                 <div className="space-y-2"><Label>{t("common.name")} *</Label><Input value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} /></div>
+                {CHILD_UI_ENABLED && <ChildFields idPrefix="new-client" value={child} onChange={setChild} firstGuardian={firstGuardian} onFirstGuardianChange={setFirstGuardian} />}
                 <div className="space-y-2"><Label>{t("common.phone")}</Label><Input value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} /></div>
                 <div className="space-y-2">
                   <Label>{t("common.email")}</Label>
@@ -307,7 +354,7 @@ export default function ClientsPage() {
                   required
                 />
                 <SourcePicker value={acq} onChange={setAcq} withReferral title={fxText("heard")} />
-                <Button onClick={handleCreate} className="w-full" disabled={createClient.isPending}>
+                <Button onClick={handleCreate} className="w-full" disabled={createClient.isPending || addGuardian.isPending}>
                   {createClient.isPending ? t("common.adding") : t("clients.addClient")}
                 </Button>
               </div>
@@ -386,6 +433,8 @@ export default function ClientsPage() {
                 key={client.id}
                 client={client}
                 badge={<PrepaidMiniBadge client={client} />}
+                childBadge={CHILD_UI_ENABLED && (client as any).is_child ? CT.childBadge : undefined}
+                guardians={CHILD_UI_ENABLED && (client as any).is_child ? guardiansByClient.get(client.id) : undefined}
                 onNavigate={(id) => navigate(`/clients/${id}`)}
                 onDelete={isDemoMode ? undefined : (id) => setDeleteId(id)}
                 onArchive={isDemoMode ? undefined : (c) => setArchiveTarget({ id: c.id, name: c.name })}

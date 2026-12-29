@@ -45,7 +45,8 @@ export const FREE_STARTER_LIMIT_ERROR = "FREE_STARTER_CLIENT_LIMIT_REACHED";
 export const PLAN_CLIENT_LIMIT_ERROR = "PLAN_CLIENT_LIMIT_REACHED";
 
 const INVALIDATE_APPOINTMENTS = ["appointments", "dashboard-stats", "client-appointments", "group-sessions"];
-const INVALIDATE_FINANCIAL = ["income", "income-all", "income-sum", "expenses", "expected-payments", "dashboard-stats", "tax-accrual-status", "invoices"];
+// The two client-* keys keep an open client card (allocations, receipts) in step with every payment change.
+const INVALIDATE_FINANCIAL = ["income", "income-all", "income-sum", "expenses", "expected-payments", "dashboard-stats", "tax-accrual-status", "invoices", "client-allocations", "client-income"];
 const attachDemoFlag = <T extends Record<string, any>>(payload: T, isDemoMode: boolean): T => (
   isDemoMode ? { ...payload, is_demo: true } : payload
 );
@@ -99,7 +100,7 @@ export function useCreateClient() {
   const assertCanWrite = useDemoWriteGuard();
   const { atClientLimit, planCode, limit } = useFreeStarterMode();
   return useMutation({
-    mutationFn: async (client: { name: string; phone?: string; email?: string; notes?: string; telegram?: string; communication_language?: string; source_id?: string | null; campaign_id?: string | null; referred_by_client_id?: string | null; referred_by_name?: string | null }) => {
+    mutationFn: async (client: { name: string; phone?: string; email?: string; notes?: string; telegram?: string; communication_language?: string; is_child?: boolean; date_of_birth?: string | null; source_id?: string | null; campaign_id?: string | null; referred_by_client_id?: string | null; referred_by_name?: string | null }) => {
       assertCanWrite();
       if (atClientLimit) {
         throw new Error(planCode === "free" ? FREE_STARTER_LIMIT_ERROR : `${PLAN_CLIENT_LIMIT_ERROR}:${limit ?? ""}`);
@@ -123,7 +124,7 @@ export function useUpdateClient() {
   const { user } = useAuth();
   const assertCanWrite = useDemoWriteGuard();
   return useMutation({
-    mutationFn: async ({ id, ...updates }: { id: string; name?: string; phone?: string; email?: string; notes?: string; telegram?: string; notification_preference?: string; confirmation_required?: boolean; pricing_mode?: string; base_price?: number | null; communication_language?: string | null; flexible_session_price?: boolean; source_id?: string | null; campaign_id?: string | null; referred_by_client_id?: string | null; referred_by_name?: string | null }) => {
+    mutationFn: async ({ id, ...updates }: { id: string; is_child?: boolean; date_of_birth?: string | null; name?: string; phone?: string; email?: string; notes?: string; telegram?: string; notification_preference?: string; confirmation_required?: boolean; pricing_mode?: string; base_price?: number | null; communication_language?: string | null; flexible_session_price?: boolean; source_id?: string | null; campaign_id?: string | null; referred_by_client_id?: string | null; referred_by_name?: string | null }) => {
       assertCanWrite();
       let priorFlexible: boolean | undefined;
       if (typeof (updates as any).flexible_session_price === "boolean") {
@@ -630,6 +631,7 @@ export function useCreateAppointment() {
     mutationFn: async (apt: {
       client_id: string; service_id: string; scheduled_at: string;
       duration_minutes: number; price: number; notes?: string;
+      includes_child?: boolean; guardian_link_ids?: string[];
     }) => {
       const { data, error } = await supabase.from("appointments").insert(attachDemoFlag({ ...apt, user_id: user!.id }, isDemoMode)).select().single();
       if (error) throw error;
@@ -648,6 +650,7 @@ export function useUpdateAppointment() {
       id: string; status?: string; notes?: string; scheduled_at?: string;
       price?: number; client_id?: string; service_id?: string; duration_minutes?: number;
       payment_status?: string; price_override_reason?: string;
+      includes_child?: boolean; guardian_link_ids?: string[];
     }) => {
       const { error } = await supabase.from("appointments").update(updates as any).eq("id", id);
       if (error) throw error;
@@ -2123,7 +2126,7 @@ export function useCreateIncome() {
       return data;
     },
     // Analytics: a new income entry was created
-    onSuccess: (_d, vars) => { track("income_created", { source: vars.source }); ["income", "income-all", "income-sum", "dashboard-stats", "client-income", "tax-accrual-status"].forEach(k => qc.invalidateQueries({ queryKey: [k] })); },
+    onSuccess: (_d, vars) => { track("income_created", { source: vars.source }); ["income", "income-all", "income-sum", "dashboard-stats", "client-income", "client-allocations", "tax-accrual-status"].forEach(k => qc.invalidateQueries({ queryKey: [k] })); },
   });
 }
 
@@ -2154,7 +2157,7 @@ export function useDeleteIncome() {
       const { error } = await supabase.from("income").delete().eq("id", id);
       if (error) throw error;
     },
-    onSuccess: () => { track("income_deleted"); ["income", "income-all", "income-sum", "dashboard-stats", "tax-accrual-status"].forEach(k => qc.invalidateQueries({ queryKey: [k] })); },
+    onSuccess: () => { track("income_deleted"); ["income", "income-all", "income-sum", "dashboard-stats", "tax-accrual-status", "client-income", "client-allocations", "client-credit-balance", "appointments", "client-appointments"].forEach(k => qc.invalidateQueries({ queryKey: [k] })); },
   });
 }
 
@@ -2188,7 +2191,7 @@ export function useUpdateProfile() {
       qc.invalidateQueries({ queryKey: ["profile"] });
       // If recognition method changed, recompute analytics that group income by date
       if (vars.income_recognition_method !== undefined) {
-        ["dashboard-stats", "income", "income-all", "income-sum", "client-income", "tax-accrual-status"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+        ["dashboard-stats", "income", "income-all", "income-sum", "client-income", "client-allocations", "tax-accrual-status"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       }
     },
   });
@@ -2669,6 +2672,7 @@ export function useCreateRecurringRule() {
       client_id: string; service_id: string; time: string; duration_minutes: number;
       price: number; notes?: string; recurrence_type: string; interval_weeks: number;
       days_of_week: number[]; start_date: string; end_date?: string;
+      includes_child?: boolean; guardian_link_ids?: string[];
       // When the caller already created the first occurrence (for instant UI
       // feedback), pass its id here. We link it to the new rule and skip that
       // slot from the generated batch to avoid duplicate appointments.
@@ -2730,7 +2734,7 @@ export function useEditRecurringAppointments() {
   return useMutation({
     mutationFn: async ({ ruleId, scope, appointmentId, updates, deltaMs, recurrenceUpdates }: {
       ruleId: string; scope: "this" | "following" | "all"; appointmentId: string;
-      updates: { client_id?: string; service_id?: string; duration_minutes?: number; price?: number; notes?: string };
+      updates: { client_id?: string; service_id?: string; duration_minutes?: number; price?: number; notes?: string; includes_child?: boolean; guardian_link_ids?: string[] };
       deltaMs?: number;
       recurrenceUpdates?: { days_of_week?: number[]; interval_weeks?: number };
     }) => {
@@ -2740,6 +2744,11 @@ export function useEditRecurringAppointments() {
       if (updates.duration_minutes !== undefined) fieldUpdates.duration_minutes = updates.duration_minutes;
       if (updates.price !== undefined) fieldUpdates.price = updates.price;
       if (updates.notes !== undefined) fieldUpdates.notes = updates.notes;
+      // CHILD-03: participants are written only when the caller changed them, so history is never replaced silently.
+      if (updates.guardian_link_ids !== undefined) {
+        fieldUpdates.includes_child = updates.includes_child !== false;
+        fieldUpdates.guardian_link_ids = updates.guardian_link_ids;
+      }
 
       // Ordinary group edits must not regenerate (and cascade-delete) linked records.
       const { data: sourceGroup, error: sourceError } = await supabase.from("group_sessions").select("group_id").eq("appointment_id", appointmentId).maybeSingle();
@@ -2783,6 +2792,10 @@ export function useEditRecurringAppointments() {
         if (updates.duration_minutes) ruleUpdates.duration_minutes = updates.duration_minutes;
         if (updates.price !== undefined) ruleUpdates.price = updates.price;
         if (updates.notes !== undefined) ruleUpdates.notes = updates.notes;
+        if (updates.guardian_link_ids !== undefined) {
+          ruleUpdates.includes_child = updates.includes_child !== false;
+          ruleUpdates.guardian_link_ids = updates.guardian_link_ids;
+        }
 
         const { error: ruleErr } = await supabase.from("recurring_rules").update(ruleUpdates as any).eq("id", ruleId);
         if (ruleErr) throw ruleErr;
@@ -2790,6 +2803,15 @@ export function useEditRecurringAppointments() {
         // Get updated rule
         const { data: updatedRule } = await supabase.from("recurring_rules").select("*").eq("id", ruleId).single();
         if (!updatedRule) throw new Error("Rule not found");
+        // CHILD-03: regenerating copies the series' people; stop before anything is removed
+        // if one of them is no longer on the child's card.
+        const seriesGuardians: string[] = (updatedRule as any).guardian_link_ids ?? [];
+        if (seriesGuardians.length > 0) {
+          const { data: gone, error: goneErr } = await (supabase as any).from("client_guardians")
+            .select("id").in("id", seriesGuardians).not("archived_at", "is", null).limit(1);
+          if (goneErr) throw goneErr;
+          if (gone && gone.length > 0) throw new Error("FAMILY_PARTICIPANT_ARCHIVED");
+        }
 
         // Determine cutoff: for "following", use current appointment's scheduled_at; for "all", use rule start
         const activeStatuses = ["scheduled", "confirmed", "reminder_sent"];

@@ -1,11 +1,13 @@
 import { useMemo } from "react";
-import { BatteryLow, BatteryWarning, CalendarDays, Clock, FileSignature, Inbox, Receipt, type LucideIcon } from "lucide-react";
+import { BatteryLow, BatteryWarning, CalendarDays, Clock, FileSignature, Inbox, Receipt, Users, type LucideIcon } from "lucide-react";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { useCurrency } from "@/hooks/useCurrency";
 import { useAppointments, useClients, useDashboardStats } from "@/hooks/useData";
 import { useBookingRequests } from "@/hooks/useBookingInbox";
 import { usePrepaidSummaries } from "@/hooks/usePrepaidSessions";
 import { prepaidCopy } from "@/lib/prepaidSessions";
+import { useParentMeetingsDue } from "@/hooks/useParentMeetingsDue";
+import { parentWorkText } from "@/i18n/parentWorkText";
 
 const PAID_STATUSES = new Set(["paid_now", "paid_in_advance", "paid_from_prepayment"]);
 
@@ -99,6 +101,11 @@ export function useNeedsAttention(monthKey: string = currentMonthKey()) {
 
   const totalDebt = Number((stats as any)?.outstandingBalance ?? 0);
 
+  // CHILD-07: one row per active child naming the guardian(s) whose meeting is due — the same shared
+  // list the Dashboard shows, so a held meeting clears its guardian everywhere and nothing appears twice.
+  const PW = parentWorkText(lang);
+  const parentDue = useParentMeetingsDue().map((d) => ({ id: d.id, title: PW.attentionTitle(d.name), sub: d.summary }));
+
   const items: AttentionItem[] = [
     {
       key: "pending",
@@ -170,6 +177,16 @@ export function useNeedsAttention(monthKey: string = currentMonthKey()) {
       widget: "lost_income",
       path: "/calendar",
     },
+    ...parentDue.map((d) => ({
+      key: `parentMeeting:${d.id}`,
+      icon: Users,
+      tone: "info" as const,
+      show: true,
+      title: d.title,
+      sub: d.sub,
+      widget: "parent_meeting_due",
+      path: `/clients/${d.id}?tab=parents`,
+    })),
   ].filter((a) => a.show).map(({ show, ...rest }) => rest);
 
   return { items, count: items.length, prepaidLists, pendingRequests, unpaid: derived.unpaid, unpaidTotal: derived.unpaidTotal };

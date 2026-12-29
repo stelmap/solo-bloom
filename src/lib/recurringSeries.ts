@@ -18,6 +18,9 @@ export interface SeriesRuleInput {
   days_of_week: number[];
   start_date: string;
   end_date?: string;
+  /** CHILD-03: who the series is for; absent = the client alone. */
+  includes_child?: boolean;
+  guardian_link_ids?: string[];
 }
 
 /**
@@ -52,7 +55,7 @@ export function ruleAfterSeriesEdit(
   moved?: { from: string; to: string },
 ): Record<string, any> {
   const out: Record<string, any> = {};
-  for (const k of ["client_id", "service_id", "duration_minutes", "price", "notes"]) if (fields[k] !== undefined) out[k] = fields[k];
+  for (const k of ["client_id", "service_id", "duration_minutes", "price", "notes", "includes_child", "guardian_link_ids"]) if (fields[k] !== undefined) out[k] = fields[k];
   if (moved) {
     const from = new Date(moved.from), to = new Date(moved.to);
     out.time = `${String(to.getUTCHours()).padStart(2, "0")}:${String(to.getUTCMinutes()).padStart(2, "0")}`;
@@ -116,6 +119,9 @@ export function generateRecurringAppointments(rule: any, userId: string, today: 
         price: rule.price,
         notes: rule.notes || null,
         recurring_rule_id: rule.id,
+        // CHILD-03: the series' people on every meeting; a plain client series adds nothing.
+        ...(Array.isArray(rule.guardian_link_ids) && rule.guardian_link_ids.length > 0
+          ? { includes_child: rule.includes_child !== false, guardian_link_ids: [...rule.guardian_link_ids] } : {}),
       });
     }
     currentWeekStart.setUTCDate(currentWeekStart.getUTCDate() + (rule.interval_weeks || 1) * 7);

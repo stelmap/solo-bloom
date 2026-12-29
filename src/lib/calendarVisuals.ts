@@ -90,6 +90,8 @@ export type SessionKind = "individual" | "group" | "pair";
 
 export function getSessionKind(apt: any, clients: any[] = []): SessionKind {
   if (apt?.group_session_id) return "group";
+  // CHILD-03: a family meeting with two or more people looks like a pair meeting.
+  if ((apt?.guardian_link_ids?.length ?? 0) + (apt?.includes_child === false ? 0 : 1) >= 2) return "pair";
   const notes = (apt?.notes || "").toLowerCase();
   if (notes.includes("pair") || notes.includes("couple")) return "pair";
   const svc = (apt?.services?.name || "").toLowerCase();
