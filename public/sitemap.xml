@@ -386,19 +386,7 @@
   <!-- therapist-profiles:start -->
   <url>
     <loc>https://solo-bizz.com/therapist/olga-stelmakh</loc>
-    <lastmod>2026-11-20</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://solo-bizz.com/therapist/ruslan</loc>
-    <lastmod>2026-12-24</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://solo-bizz.com/therapist/yuliya-silina</loc>
-    <lastmod>2026-12-05</lastmod>
+    <lastmod>2026-11-17</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
