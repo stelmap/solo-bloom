@@ -1,5 +1,6 @@
 import { initializePaddle, type Paddle } from "@paddle/paddle-js";
 import { supabase } from "@/integrations/supabase/client";
+import { paddleCheckoutSettings } from "@/lib/paddleLocale";
 
 /** Paddle only launches its overlay from approved domains. */
 export const CANONICAL_HOST = "solo-bizz.com";
@@ -50,10 +51,6 @@ export async function openPaddleCheckout(transactionId: string, lang: string, h:
   if (!paddle) throw new Error("paddle_unavailable");
   handlers = h;
   completed = false;
-  // Paddle has no Ukrainian locale; fall back to English for it.
-  const locale = ["en", "pl", "fr", "ru", "de"].includes(lang) ? lang : "en";
-  paddle.Checkout.open({
-    transactionId,
-    settings: { locale, displayMode: "overlay", variant: "one-page" },
-  });
+  // Paddle has no Ukrainian locale; paddleLocale falls back to English for it.
+  paddle.Checkout.open({ transactionId, settings: paddleCheckoutSettings(lang) });
 }

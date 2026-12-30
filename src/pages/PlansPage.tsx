@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
-import { AlertCircle, Check, CheckCircle2, Loader2, Sparkles, ArrowLeft, Trash2, ShieldCheck, Users, Star, Lock, RefreshCw, ChevronRight, Heart } from "lucide-react";
+import { AlertCircle, Check, CheckCircle2, Loader2, Sparkles, ArrowLeft, Trash2, ShieldCheck, Users, Star, Lock, RefreshCw, ChevronRight, ChevronDown, Heart } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/AuthContext";
 import { useHasDemoData } from "@/hooks/useDemoWorkspace";
@@ -27,6 +27,9 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { askSupport } from "@/lib/support";
 import { usePracticeAccess } from '@/hooks/usePracticeAccess';
 import { oc, soloFeatureKeys } from '@/lib/landingOfferCopy';
+import { plansPaywallText } from "@/i18n/plansPaywallText";
+import { PaddleCheckoutHelp } from "@/components/billing/PaddleCheckoutHelp";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 
 type Plan = {
   id: string;
@@ -265,6 +268,12 @@ export default function PlansPage() {
     solo: newPolicy ? oc(lang,'soloFeatures').split('|') : [tr(COPY.solo.f6), tr(COPY.solo.f3), tr(COPY.solo.f4), tr(COPY.solo.f7), tr(COPY.solo.f8), tr(COPY.mfaSecurity), tr(COPY.solo.f5)],
     pro: newPolicy ? oc(lang,'proFeatures').split('|') : [tr(COPY.pro.f5), tr(COPY.pro.f6), tr(COPY.pro.f7), tr(COPY.pro.f8), tr(COPY.pro.f3), tr(COPY.pro.f4), tr(COPY.mfaSecurity)],
   };
+  // Short list shown on the card; the full list above sits behind "show all".
+  const planHighlights: Record<string, string[]> = {
+    solo: oc(lang, 'soloHighlights').split('|'),
+    pro: oc(lang, 'proHighlights').split('|'),
+  };
+  const paywall = plansPaywallText(lang);
   const planNames: Record<string, string> = {
     solo: tr(COPY.solo.name),
     pro: tr(COPY.pro.name),
@@ -687,7 +696,7 @@ export default function PlansPage() {
                 <p className="text-muted-foreground">{t("plans.loadingNone")}</p>
               </div>
             ) : (
-              <div className={cn('grid gap-5 max-w-6xl mx-auto items-stretch pt-4', newPolicy ? 'md:grid-cols-2' : 'md:grid-cols-3')}>
+              <div className={cn('grid gap-x-5 gap-y-0 mx-auto pt-4', newPolicy ? 'max-w-4xl md:grid-cols-2' : 'max-w-6xl md:grid-cols-3')}>
                 {/* Free Starter card */}
                 {!newPolicy && <div className="relative p-6 rounded-2xl bg-card border border-border flex flex-col">
                   <h3 className="text-lg font-semibold text-foreground">{tr(COPY.free.name)}</h3>
@@ -747,147 +756,160 @@ export default function PlansPage() {
                   // description intentionally omitted for a compact card layout
                   const badgeText = planBadges[plan.code];
                   const ctaText = planCtas[plan.code] || t("plans.continueSelect");
+                  const highlights = planHighlights[plan.code] ?? features.slice(0, 4);
+                  const helpId = `paddle-help-${plan.code}`;
 
                   return (
-                    <button
+                    <article
                       key={plan.id}
-                      type="button"
-                      onClick={() => startCheckout(plan.id)}
-                      disabled={continuing}
-                      aria-pressed={isSelected}
+                      data-testid={`plan-card-${plan.code}`}
+                      aria-labelledby={`plan-name-${plan.code}`}
                       className={cn(
-                        "relative p-6 rounded-2xl bg-card flex flex-col text-left transition-all disabled:cursor-not-allowed",
+                        "relative mb-5 grid row-span-5 grid-rows-subgrid gap-y-0 rounded-2xl bg-card p-5 text-left transition-shadow sm:p-6",
                         isSelected
-                          ? "border-2 border-primary ring-4 ring-primary/15 shadow-lg -translate-y-0.5"
+                          ? "border-2 border-primary ring-4 ring-primary/15 shadow-lg"
                           : isHighlighted
-                            ? "border-2 border-primary/50 shadow-md hover:-translate-y-0.5 hover:shadow-lg"
-                            : "border border-border hover:-translate-y-0.5 hover:shadow-md"
+                            ? "border-2 border-primary/50 shadow-md"
+                            : "border border-border shadow-sm",
                       )}
                     >
-                      {(isSelected || badgeText) && (
-                        <span
-                          className={cn(
-                            "mb-3 self-start inline-flex max-w-full items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold shadow-sm",
-                            isSelected
-                              ? "bg-primary text-primary-foreground"
-                              : isPro
-                                ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                                : "bg-primary/10 text-primary border border-primary/30",
-                          )}
-                        >
-                          {isSelected ? <Check className="h-3.5 w-3.5 shrink-0" /> : <Star className="h-3.5 w-3.5 shrink-0" />}
-                          <span className="truncate">{isSelected ? tr(COPY.selectedLabel) : badgeText}</span>
-                        </span>
-                      )}
-
-                      <div className="flex items-start justify-between gap-2">
-                        <h3 className="text-lg font-semibold text-foreground">{displayName}</h3>
-                      </div>
-
-                      <div className="mt-3">
-                        {price && ((promoInfo && (promoInfo.type === "percentage" || !promoInfo.currency || promoInfo.currency === price.currency)) || (personalDiscount && personalDiscount.planCode === plan.code && personalDiscount.billingPeriod === period)) ? (() => {
-                          const usedDiscount = (promoInfo && (promoInfo.type === "percentage" || !promoInfo.currency || promoInfo.currency === price.currency)) ? promoInfo : personalDiscount!;
-                          const base = Number(price.price);
-                          const final = Math.max(0, usedDiscount.type === "percentage"
-                            ? base * (1 - usedDiscount.amount / 100)
-                            : base - usedDiscount.amount);
-                          return (
-                            <div className="space-y-1">
-                              <div className="flex flex-wrap items-baseline gap-2">
-                                <span className="text-4xl font-bold text-foreground">{formatPrice(Number(final.toFixed(2)), price.currency)}</span>
-                                <span className="text-muted-foreground text-sm">/ {periodSuffix[period]}</span>
-                                <span className="text-sm text-muted-foreground line-through">{formatPrice(base, price.currency)}</span>
-                              </div>
-                              <span className="inline-flex items-center rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">
-                                {(promoInfo ? tr(COPY.discountLabel) : tr(COPY.personalDiscount))} −{usedDiscount.type === "percentage"
-                                  ? `${usedDiscount.amount}%`
-                                  : formatPrice(usedDiscount.amount, price.currency)}
-                              </span>
-                              <dl className="mt-2 space-y-0.5 rounded-lg border border-border bg-muted/40 p-2 text-xs">
-                                <div className="flex justify-between gap-2"><dt className="text-muted-foreground">{displayName}</dt><dd className="font-medium text-foreground">{billedLabel}</dd></div>
-                                <div className="flex justify-between gap-2"><dt className="text-muted-foreground">{tr(COPY.originalPrice)}</dt><dd className="text-foreground">{formatPrice(base, price.currency)} {price.currency}</dd></div>
-                                <div className="flex justify-between gap-2"><dt className="text-muted-foreground">{tr(COPY.discountLabel)} ({usedDiscount.code})</dt><dd className="text-foreground">−{formatPrice(Number((base - final).toFixed(2)), price.currency)}</dd></div>
-                                <div className="flex justify-between gap-2"><dt className="font-semibold text-foreground">{tr(COPY.finalPrice)}</dt><dd className="font-semibold text-foreground">{formatPrice(Number(final.toFixed(2)), price.currency)} {price.currency}</dd></div>
-                                <p className="pt-1 text-muted-foreground">{tr(COPY.taxNote)}</p>
-                              </dl>
-                            </div>
-                          );
-                        })() : price ? (
-                          <SupportUkrainePrice
-                            lang={lang}
-                            standardPrice={Number(price.price)}
-                            cycle={period}
-                            perLabel={`/ ${periodSuffix[period]}`}
-                            eligible={campaignEligible && isCampaignPlan(plan.code)}
-                            currencyFormat={(n) => formatPrice(n, price.currency)}
-                          />
-                        ) : (
-                          <div className="flex items-baseline gap-1">
-                            <span className="text-4xl font-bold text-foreground">—</span>
-                            <span className="text-muted-foreground text-base">/ {periodSuffix[period]}</span>
-                          </div>
+                      <div>
+                        {(isSelected || badgeText) && (
+                          <span
+                            className={cn(
+                              "mb-3 inline-flex max-w-full items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold",
+                              isSelected
+                                ? "bg-primary text-primary-foreground"
+                                : isPro
+                                  ? "border border-emerald-200 bg-emerald-50 text-emerald-700"
+                                  : "border border-primary/30 bg-primary/10 text-primary",
+                            )}
+                          >
+                            {isSelected ? <Check className="h-3.5 w-3.5 shrink-0" /> : <Star className="h-3.5 w-3.5 shrink-0" />}
+                            <span className="truncate">{isSelected ? tr(COPY.selectedLabel) : badgeText}</span>
+                          </span>
                         )}
+                        <h3 id={`plan-name-${plan.code}`} className="text-lg font-semibold text-foreground">{displayName}</h3>
                       </div>
 
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        {campaignEligible && isCampaignPlan(plan.code)
-                          ? billedLabel
-                          : equivPerMonth !== null && price
-                            ? `${billedLabel} · ≈ ${formatPrice(Number(equivPerMonth.toFixed(2)), price.currency)} / ${periodSuffix["monthly"]}`
-                            : billedLabel}
-                      </p>
-                      {price && period !== "monthly" && !(campaignEligible && isCampaignPlan(plan.code)) && (() => {
-                        const monthly = priceFor(plan.id, "monthly");
-                        if (!monthly) return null;
-                        const pr = periodPricing(Number(monthly.price), period);
-                        const savings = Number((pr.original - Number(price.price)).toFixed(2));
-                        if (savings <= 0) return null;
-                        return (
-                          <p className="mt-1 text-xs text-muted-foreground">
-                            <s>{formatPrice(pr.original, price.currency)}</s> · {tr(COPY.savingsLabel)} {formatPrice(savings, price.currency)}
-                          </p>
-                        );
-                      })()}
+                      <div className="mt-3" data-testid="plan-price">
+                          {price && ((promoInfo && (promoInfo.type === "percentage" || !promoInfo.currency || promoInfo.currency === price.currency)) || (personalDiscount && personalDiscount.planCode === plan.code && personalDiscount.billingPeriod === period)) ? (() => {
+                            const usedDiscount = (promoInfo && (promoInfo.type === "percentage" || !promoInfo.currency || promoInfo.currency === price.currency)) ? promoInfo : personalDiscount!;
+                            const base = Number(price.price);
+                            const final = Math.max(0, usedDiscount.type === "percentage"
+                              ? base * (1 - usedDiscount.amount / 100)
+                              : base - usedDiscount.amount);
+                            return (
+                              <div className="space-y-1">
+                                <div className="flex flex-wrap items-baseline gap-2">
+                                  <span className="text-4xl font-bold text-foreground">{formatPrice(Number(final.toFixed(2)), price.currency)}</span>
+                                  <span className="text-muted-foreground text-sm">/ {periodSuffix[period]}</span>
+                                  <span className="text-sm text-muted-foreground line-through">{formatPrice(base, price.currency)}</span>
+                                </div>
+                                <span className="inline-flex items-center rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">
+                                  {(promoInfo ? tr(COPY.discountLabel) : tr(COPY.personalDiscount))} −{usedDiscount.type === "percentage"
+                                    ? `${usedDiscount.amount}%`
+                                    : formatPrice(usedDiscount.amount, price.currency)}
+                                </span>
+                                <dl className="mt-2 space-y-0.5 rounded-lg border border-border bg-muted/40 p-2 text-xs">
+                                  <div className="flex justify-between gap-2"><dt className="text-muted-foreground">{displayName}</dt><dd className="font-medium text-foreground">{billedLabel}</dd></div>
+                                  <div className="flex justify-between gap-2"><dt className="text-muted-foreground">{tr(COPY.originalPrice)}</dt><dd className="text-foreground">{formatPrice(base, price.currency)} {price.currency}</dd></div>
+                                  <div className="flex justify-between gap-2"><dt className="text-muted-foreground">{tr(COPY.discountLabel)} ({usedDiscount.code})</dt><dd className="text-foreground">−{formatPrice(Number((base - final).toFixed(2)), price.currency)}</dd></div>
+                                  <div className="flex justify-between gap-2"><dt className="font-semibold text-foreground">{tr(COPY.finalPrice)}</dt><dd className="font-semibold text-foreground">{formatPrice(Number(final.toFixed(2)), price.currency)} {price.currency}</dd></div>
+                                  <p className="pt-1 text-muted-foreground">{tr(COPY.taxNote)}</p>
+                                </dl>
+                              </div>
+                            );
+                          })() : price ? (
+                            <SupportUkrainePrice
+                              lang={lang}
+                              standardPrice={Number(price.price)}
+                              cycle={period}
+                              perLabel={`/ ${periodSuffix[period]}`}
+                              eligible={campaignEligible && isCampaignPlan(plan.code)}
+                              currencyFormat={(n) => formatPrice(n, price.currency)}
+                            />
+                          ) : (
+                            <div className="flex items-baseline gap-1">
+                              <span className="text-4xl font-bold text-foreground">—</span>
+                              <span className="text-muted-foreground text-base">/ {periodSuffix[period]}</span>
+                            </div>
+                          )}
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {campaignEligible && isCampaignPlan(plan.code)
+                            ? billedLabel
+                            : equivPerMonth !== null && price
+                              ? `${billedLabel} · ≈ ${formatPrice(Number(equivPerMonth.toFixed(2)), price.currency)} / ${periodSuffix["monthly"]}`
+                              : billedLabel}
+                        </p>
+                        {price && period !== "monthly" && !(campaignEligible && isCampaignPlan(plan.code)) && (() => {
+                          const monthly = priceFor(plan.id, "monthly");
+                          if (!monthly) return null;
+                          const pr = periodPricing(Number(monthly.price), period);
+                          const savings = Number((pr.original - Number(price.price)).toFixed(2));
+                          if (savings <= 0) return null;
+                          return (
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              <s>{formatPrice(pr.original, price.currency)}</s> · {tr(COPY.savingsLabel)} {formatPrice(savings, price.currency)}
+                            </p>
+                          );
+                        })()}
+                        <p className="mt-1 text-xs text-muted-foreground" data-testid="plan-renewal">{paywall.renews[period]}</p>
+                      </div>
 
-                      {pill && (
-                        <div className="mt-4 flex items-center gap-2 px-3 py-2 rounded-lg bg-muted/60 border border-border">
-                          <Users className="h-4 w-4 text-muted-foreground shrink-0" />
-                          <span className="text-sm font-medium text-foreground">{pill}</span>
-                        </div>
-                      )}
-
-                      <ul className="mt-4 space-y-2 flex-1">
-                        {features.map((f) => (
+                      <ul className="mt-5 space-y-2.5" data-testid="plan-highlights">
+                        {highlights.map((f) => (
                           <li key={f} className="flex items-start gap-2.5 text-foreground">
-                            <CheckCircle2 className={cn("h-4 w-4 shrink-0 mt-0.5", bulletColor)} />
+                            <CheckCircle2 className={cn("mt-0.5 h-4 w-4 shrink-0", bulletColor)} aria-hidden="true" />
                             <span className="text-sm leading-snug">{f}</span>
                           </li>
                         ))}
                       </ul>
 
-                      <div
-                        className={cn(
-                          "mt-6 w-full h-11 px-6 inline-flex items-center justify-center rounded-xl text-sm font-semibold gap-2 transition-all",
-                          isSelected
-                            ? "bg-primary text-primary-foreground shadow-lg shadow-primary/25"
-                            : "border border-border text-foreground bg-background hover:border-primary/40"
-                        )}
-                      >
-                        {isSelected && continuing ? (
-                          <>
-                            <Loader2 className="h-4 w-4 animate-spin" />
-                            {slowCheckout
-                              ? t("plans.checkoutSlowWarning")
-                              : t("plans.openingCheckout")}
-                          </>
-                        ) : (
-                          <>
-                            {isSelected && <Check className="h-4 w-4" />}
-                            {ctaText}
-                          </>
-                        )}
+                      <div className="mt-6">
+                        <Button
+                          type="button"
+                          size="lg"
+                          variant={isHighlighted || isSelected ? "default" : "outline"}
+                          onClick={() => startCheckout(plan.id)}
+                          disabled={continuing}
+                          aria-describedby={helpId}
+                          className={cn(
+                            "h-12 w-full rounded-xl text-base font-semibold",
+                            !(isHighlighted || isSelected) && "border-primary text-primary hover:bg-primary/10 hover:text-primary",
+                          )}
+                        >
+                          {isSelected && continuing ? (
+                            <>
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                              {slowCheckout ? t("plans.checkoutSlowWarning") : t("plans.openingCheckout")}
+                            </>
+                          ) : (
+                            ctaText
+                          )}
+                        </Button>
+                        <PaddleCheckoutHelp id={helpId} className="mt-2" />
                       </div>
-                    </button>
+
+                      <Collapsible className="mt-4 border-t border-border pt-2">
+                        <CollapsibleTrigger className="group -mx-2 flex min-h-11 w-[calc(100%+1rem)] items-center justify-between gap-2 rounded-lg px-2 text-left text-sm font-medium text-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                          <span className="group-data-[state=open]:hidden">{paywall.showAll}</span>
+                          <span className="hidden group-data-[state=open]:inline">{paywall.hideAll}</span>
+                          <ChevronDown className="h-4 w-4 shrink-0 transition-transform group-data-[state=open]:rotate-180" aria-hidden="true" />
+                        </CollapsibleTrigger>
+                        <CollapsibleContent>
+                          <p className="mt-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{paywall.allIncluded}</p>
+                          <ul className="mt-2 space-y-2 pb-1">
+                            {features.map((f) => (
+                              <li key={f} className="flex items-start gap-2.5 text-foreground">
+                                <Check className={cn("mt-0.5 h-4 w-4 shrink-0", bulletColor)} aria-hidden="true" />
+                                <span className="text-sm leading-snug">{f}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </CollapsibleContent>
+                      </Collapsible>
+                    </article>
                   );
                 })}
 
@@ -895,7 +917,7 @@ export default function PlansPage() {
             )}
 
             {!loading && orderedPlans.length > 0 && (
-              <p className="mt-6 text-center text-xs text-muted-foreground">{tr(COPY.docsNote)}</p>
+              <p className="mt-1 text-center text-xs text-muted-foreground">{tr(COPY.docsNote)}</p>
             )}
 
             {/* Promo code — any active discount code from the payment provider */}
