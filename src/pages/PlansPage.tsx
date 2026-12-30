@@ -6,7 +6,6 @@ import { supabase } from "@/integrations/supabase/client";
 import { AppLayout } from "@/components/AppLayout";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { AlertCircle, Check, CheckCircle2, Loader2, Sparkles, ArrowLeft, Trash2, ShieldCheck, Users, Star, Lock, RefreshCw, ChevronRight, ChevronDown, Heart } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -20,7 +19,6 @@ import { isApprovedHost, openPaddleCheckout } from "@/lib/paddleCheckout";
 import { campaignText, isCampaignPlan, SUPPORT_UA_PROMO_CODE } from "@/lib/supportUkraine";
 import { useSupportUkraine } from "@/hooks/useSupportUkraine";
 import { SupportUkrainePrice } from "@/components/campaign/SupportUkrainePrice";
-import { SupportUkrainePromoInput } from "@/components/campaign/SupportUkrainePromoInput";
 import { describeError } from "@/lib/errorMessages";
 import { BrandName } from "@/components/BrandName";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -96,7 +94,6 @@ export default function PlansPage() {
   const { data: hasDemoData } = useHasDemoData();
   const {
     eligible: campaignEligible,
-    applyPromoCode,
     baseEventProps: campaignEventProps,
   } = useSupportUkraine();
   const [loading, setLoading] = useState(true);
@@ -116,13 +113,6 @@ export default function PlansPage() {
   const [slowCheckout, setSlowCheckout] = useState(false);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [clearing, setClearing] = useState(false);
-  const [promoOpen, setPromoOpen] = useState(false);
-  // Manually entered Paddle discount code (any active code from the Paddle account).
-  const [promoInput, setPromoInput] = useState("");
-  const [appliedPromo, setAppliedPromo] = useState<string | null>(null);
-  const [promoInfo, setPromoInfo] = useState<{ code: string; type: "percentage" | "flat"; amount: number; currency: string | null } | null>(null);
-  const [promoChecking, setPromoChecking] = useState(false);
-  const [promoError, setPromoError] = useState<string | null>(null);
   // Plan whose personal discount Paddle could not apply (asks before full price).
   const [discountProblemPlanId, setDiscountProblemPlanId] = useState<string | null>(null);
 
@@ -175,14 +165,7 @@ export default function PlansPage() {
     taxNote: { en: "Paddle may add VAT for your country at checkout.", fr: "Paddle peut ajouter la TVA de votre pays lors du paiement.", uk: "Paddle може додати ПДВ вашої країни під час оплати.", pl: "Paddle może doliczyć VAT Twojego kraju przy płatności.", ru: "Paddle может добавить НДС вашей страны при оплате." },
     personalDiscount: { en: "Your personal discount", fr: "Votre remise personnelle", uk: "Ваша персональна знижка", pl: "Twój osobisty rabat", ru: "Ваша персональная скидка" },
     mfaSecurity: { en: "MFA & data protection", fr: "MFA et protection des données", uk: "MFA та захист даних", pl: "MFA i ochrona danych", ru: "MFA и защита данных" },
-    promoTitle: { en: "Have a promo code?", fr: "Vous avez un code promo ?", uk: "Маєте промокод?", pl: "Masz kod promocyjny?", ru: "Есть промокод?" },
-    promoAppliedOk: { en: "Promo code applied", fr: "Code promo appliqué", uk: "Промокод застосовано", pl: "Kod promocyjny zastosowany", ru: "Промокод применён" },
-    promoCheckFailed: { en: "Couldn't check the code right now. Please try again.", fr: "Impossible de vérifier le code pour le moment. Réessayez.", uk: "Не вдалося перевірити код. Спробуйте ще раз.", pl: "Nie udało się sprawdzić kodu. Spróbuj ponownie.", ru: "Не удалось проверить код. Попробуйте ещё раз." },
     promoBelowMin: { en: "This code lowers the price below the minimum the payment provider can charge. Try another code or a longer billing period.", fr: "Ce code réduit le prix sous le minimum facturable par le prestataire de paiement. Essayez un autre code ou une période plus longue.", uk: "Цей код знижує ціну нижче мінімальної суми, яку може списати платіжна система. Спробуйте інший код або довший період.", pl: "Ten kod obniża cenę poniżej minimalnej kwoty, jaką może pobrać operator płatności. Spróbuj innego kodu lub dłuższego okresu.", ru: "Этот код снижает цену ниже минимальной суммы, которую может списать платёжная система. Попробуйте другой код или более длинный период." },
-    promoPlaceholder: { en: "Enter code", fr: "Saisir le code", uk: "Введіть код", pl: "Wpisz kod", ru: "Введите код" },
-    promoApply: { en: "Apply", fr: "Appliquer", uk: "Застосувати", pl: "Zastosuj", ru: "Применить" },
-    promoRemove: { en: "Remove", fr: "Retirer", uk: "Прибрати", pl: "Usuń", ru: "Убрать" },
-    promoApplied: { en: "Code applied. The discount is shown at payment.", fr: "Code appliqué. La remise s'affiche au paiement.", uk: "Код застосовано. Знижку буде видно під час оплати.", pl: "Kod zastosowany. Rabat zobaczysz przy płatności.", ru: "Код применён. Скидка будет видна при оплате." },
     promoInvalidTitle: { en: "Promo code not valid", fr: "Code promo non valide", uk: "Промокод недійсний", pl: "Kod promocyjny nieprawidłowy", ru: "Промокод недействителен" },
     promoInvalidBody: { en: "Check the code and try again, or continue without it.", fr: "Vérifiez le code et réessayez, ou continuez sans lui.", uk: "Перевірте код і спробуйте ще раз або продовжте без нього.", pl: "Sprawdź kod i spróbuj ponownie lub kontynuuj bez niego.", ru: "Проверьте код и попробуйте снова или продолжите без него." },
     billedMonthly: { en: "Billed monthly", fr: "Facturé mensuellement", uk: "Оплата щомісяця", pl: "Rozliczane co miesiąc", ru: "Оплата ежемесячно" },
@@ -472,9 +455,8 @@ export default function PlansPage() {
           billingPeriod: period,
           withTrial: false,
           locale: lang,
-          // A manually entered code wins; otherwise the backend re-validates
-          // campaign eligibility and pre-applies the campaign coupon.
-          promoCode: appliedPromo ?? (campaignEligible ? SUPPORT_UA_PROMO_CODE : null),
+          // The backend re-validates campaign eligibility and pre-applies the campaign coupon.
+          promoCode: campaignEligible ? SUPPORT_UA_PROMO_CODE : null,
           acceptRegularPrice: opts.acceptRegularPrice === true,
         },
       });
@@ -496,8 +478,6 @@ export default function PlansPage() {
           window.clearTimeout(slowTimer);
           setSlowCheckout(false);
           setContinuing(false);
-          setAppliedPromo(null);
-          setPromoInfo(null);
           toast({
             title: tr(COPY.promoInvalidTitle),
             description: tr(COPY.promoInvalidBody),
@@ -791,8 +771,8 @@ export default function PlansPage() {
                       </div>
 
                       <div className="mt-3" data-testid="plan-price">
-                          {price && ((promoInfo && (promoInfo.type === "percentage" || !promoInfo.currency || promoInfo.currency === price.currency)) || (personalDiscount && personalDiscount.planCode === plan.code && personalDiscount.billingPeriod === period)) ? (() => {
-                            const usedDiscount = (promoInfo && (promoInfo.type === "percentage" || !promoInfo.currency || promoInfo.currency === price.currency)) ? promoInfo : personalDiscount!;
+                          {price && personalDiscount && personalDiscount.planCode === plan.code && personalDiscount.billingPeriod === period ? (() => {
+                            const usedDiscount = personalDiscount;
                             const base = Number(price.price);
                             const final = Math.max(0, usedDiscount.type === "percentage"
                               ? base * (1 - usedDiscount.amount / 100)
@@ -805,7 +785,7 @@ export default function PlansPage() {
                                   <span className="text-sm text-muted-foreground line-through">{formatPrice(base, price.currency)}</span>
                                 </div>
                                 <span className="inline-flex items-center rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">
-                                  {(promoInfo ? tr(COPY.discountLabel) : tr(COPY.personalDiscount))} −{usedDiscount.type === "percentage"
+                                  {tr(COPY.personalDiscount)} −{usedDiscount.type === "percentage"
                                     ? `${usedDiscount.amount}%`
                                     : formatPrice(usedDiscount.amount, price.currency)}
                                 </span>
@@ -915,75 +895,6 @@ export default function PlansPage() {
             {!loading && orderedPlans.length > 0 && (
               <p className="mt-1 text-center text-xs text-muted-foreground">{tr(COPY.docsNote)}</p>
             )}
-
-            {/* Promo code — any active discount code from the payment provider */}
-            {!loading && orderedPlans.length > 0 && (
-              <div className="mt-8 mx-auto w-full max-w-md rounded-2xl border border-border bg-card p-5">
-                <label htmlFor="promo-code" className="block text-sm font-medium text-foreground">
-                  {tr(COPY.promoTitle)}
-                </label>
-                <div className="mt-3 flex gap-2">
-                  <Input
-                    id="promo-code"
-                    value={promoInput}
-                    onChange={(e) => setPromoInput(e.target.value.toUpperCase().slice(0, 40))}
-                    placeholder={tr(COPY.promoPlaceholder)}
-                    disabled={Boolean(appliedPromo)}
-                    autoComplete="off"
-                    spellCheck={false}
-                    className="uppercase"
-                  />
-                  {appliedPromo ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => {
-                        setAppliedPromo(null);
-                        setPromoInfo(null);
-                        setPromoInput("");
-                      }}
-                    >
-                      {tr(COPY.promoRemove)}
-                    </Button>
-                  ) : (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={promoInput.trim().length < 3 || promoChecking}
-                      onClick={async () => {
-                        const code = promoInput.trim().toUpperCase();
-                        setPromoChecking(true);
-                        setPromoError(null);
-                        try {
-                          const { data } = await supabase.functions.invoke("create-checkout", { body: { preview: true, promoCode: code } });
-                          const promo = (data as any)?.promo;
-                          if (promo) {
-                            setAppliedPromo(code);
-                            setPromoInfo(promo);
-                          } else {
-                            setPromoError((data as any)?.code === "promo_check_failed" ? tr(COPY.promoCheckFailed) : tr(COPY.promoInvalidBody));
-                          }
-                        } catch {
-                          setPromoError(tr(COPY.promoCheckFailed));
-                        } finally {
-                          setPromoChecking(false);
-                        }
-                      }}
-                    >
-                      {promoChecking ? <Loader2 className="h-4 w-4 animate-spin" /> : tr(COPY.promoApply)}
-                    </Button>
-                  )}
-                </div>
-                {appliedPromo && (
-                  <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <Check className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-                    {tr(COPY.promoAppliedOk)}{promoInfo ? ` · ${appliedPromo} · −${promoInfo.type === "percentage" ? `${promoInfo.amount}%` : `${promoInfo.amount} ${promoInfo.currency ?? ""}`}` : ""}
-                  </p>
-                )}
-                {promoError && !appliedPromo && <p className="mt-2 text-xs text-destructive">{promoError}</p>}
-              </div>
-            )}
-
 
             {/* Trust row */}
             <div className="mt-10 pt-8 border-t border-border grid gap-6 sm:grid-cols-3 max-w-4xl mx-auto">
