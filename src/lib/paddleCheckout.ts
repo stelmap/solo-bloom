@@ -45,12 +45,29 @@ function getPaddle() {
   return paddlePromise;
 }
 
+/**
+ * Practice country saved in the signed-in profile, or null when unknown.
+ * Read here (not passed in by pages) so the overlay never opens before it is
+ * known; any failure simply means "unknown" and never blocks checkout.
+ */
+async function profileCountry(): Promise<string | null> {
+  try {
+    const { data: auth } = await supabase.auth.getSession();
+    const userId = auth?.session?.user?.id;
+    if (!userId) return null;
+    const { data } = await supabase.from("profiles").select("business_country").eq("user_id", userId).maybeSingle();
+    return ((data as any)?.business_country as string | null) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** Opens the Paddle overlay for an existing transaction. Throws if it cannot. */
 export async function openPaddleCheckout(transactionId: string, lang: string, h: PaddleHandlers) {
-  const paddle = await getPaddle();
+  const [paddle, country] = await Promise.all([getPaddle(), profileCountry()]);
   if (!paddle) throw new Error("paddle_unavailable");
   handlers = h;
   completed = false;
-  // Paddle has no Ukrainian locale; paddleLocale falls back to English for it.
-  paddle.Checkout.open({ transactionId, settings: paddleCheckoutSettings(lang) });
+  // Paddle has no Ukrainian locale; see paddleLocale for the market rule.
+  paddle.Checkout.open({ transactionId, settings: paddleCheckoutSettings(lang, country) });
 }

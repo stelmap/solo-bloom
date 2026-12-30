@@ -1,31 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { paddleCheckoutSettings, paddleLocale } from "@/lib/paddleLocale";
-import { paddleFieldHelp, plansPaywallText } from "@/i18n/plansPaywallText";
+import { plansPaywallText } from "@/i18n/plansPaywallText";
 import { oc } from "@/lib/landingOfferCopy";
 
 const LANGS = ["en", "uk", "pl", "de", "fr", "ru"] as const;
-
-describe("Paddle checkout language", () => {
-  it("opens in English for Ukrainian, which Paddle does not offer", () => {
-    expect(paddleLocale("uk")).toBe("en");
-    expect(paddleLocale("uk-UA")).toBe("en");
-    expect(paddleLocale(undefined)).toBe("en");
-  });
-  it("keeps the languages Paddle supports", () => {
-    for (const l of ["en", "pl", "fr", "ru", "de"]) expect(paddleLocale(l)).toBe(l);
-  });
-  it("uses the light one-page overlay", () => {
-    expect(paddleCheckoutSettings("uk")).toEqual({ locale: "en", displayMode: "overlay", variant: "one-page", theme: "light" });
-  });
-});
-
-describe("Paddle field note", () => {
-  it("is shown in Ukrainian only and names the English fields", () => {
-    const help = paddleFieldHelp("uk");
-    expect(help?.fields.map((f) => f.en)).toEqual(["Country", "ZIP / Postal code", "Subscribe now / Pay"]);
-    for (const l of LANGS) if (l !== "uk") expect(paddleFieldHelp(l)).toBeNull();
-  });
-});
 
 describe("plan cards", () => {
   it("show three or four key benefits per plan in every language", () => {

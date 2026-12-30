@@ -28,7 +28,6 @@ import { askSupport } from "@/lib/support";
 import { usePracticeAccess } from '@/hooks/usePracticeAccess';
 import { oc, soloFeatureKeys } from '@/lib/landingOfferCopy';
 import { plansPaywallText } from "@/i18n/plansPaywallText";
-import { PaddleCheckoutHelp } from "@/components/billing/PaddleCheckoutHelp";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 
 type Plan = {
@@ -757,7 +756,6 @@ export default function PlansPage() {
                   const badgeText = planBadges[plan.code];
                   const ctaText = planCtas[plan.code] || t("plans.continueSelect");
                   const highlights = planHighlights[plan.code] ?? features.slice(0, 4);
-                  const helpId = `paddle-help-${plan.code}`;
 
                   return (
                     <article
@@ -873,7 +871,6 @@ export default function PlansPage() {
                           variant={isHighlighted || isSelected ? "default" : "outline"}
                           onClick={() => startCheckout(plan.id)}
                           disabled={continuing}
-                          aria-describedby={helpId}
                           className={cn(
                             "h-12 w-full rounded-xl text-base font-semibold",
                             !(isHighlighted || isSelected) && "border-primary text-primary hover:bg-primary/10 hover:text-primary",
@@ -888,7 +885,6 @@ export default function PlansPage() {
                             ctaText
                           )}
                         </Button>
-                        <PaddleCheckoutHelp id={helpId} className="mt-2" />
                       </div>
 
                       <Collapsible className="mt-4 border-t border-border pt-2">

@@ -6,7 +6,6 @@ import { useLanguage } from "@/i18n/LanguageContext";
 import { SeoHead } from "@/components/SeoHead";
 import { track } from "@/lib/analytics";
 import { SUPPORT_OPEN_EVENT } from "@/lib/support";
-import { PaddleCheckoutHelp } from "@/components/billing/PaddleCheckoutHelp";
 import { CANONICAL_HOST, isApprovedHost, openPaddleCheckout } from "@/lib/paddleCheckout";
 
 /**
@@ -86,10 +85,7 @@ export default function CheckoutPage() {
           </div>
         </section>
       ) : (
-        <div className="flex max-w-sm flex-col items-center gap-4 text-center">
-          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" aria-label="Loading" />
-          <PaddleCheckoutHelp />
-        </div>
+        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" aria-label="Loading" />
       )}
     </main>
   );

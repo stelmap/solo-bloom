@@ -72,22 +72,3 @@ const TEXT: Record<AppLanguage, Dict> = {
 };
 
 export const plansPaywallText = (lang: AppLanguage): Dict => TEXT[lang] ?? TEXT.en;
-
-/**
- * Paddle's payment form has no Ukrainian version, so Ukrainian users see it in
- * English. This short note names the English fields; other languages get the
- * form in their own language (or English) and need no note.
- */
-export type PaddleFieldHelp = { title: string; fields: Array<{ en: string; meaning: string }> };
-
-export function paddleFieldHelp(lang: AppLanguage): PaddleFieldHelp | null {
-  if (lang !== "uk") return null;
-  return {
-    title: "Форма оплати Paddle відкриється англійською:",
-    fields: [
-      { en: "Country", meaning: "країна" },
-      { en: "ZIP / Postal code", meaning: "поштовий індекс" },
-      { en: "Subscribe now / Pay", meaning: "підтвердити оплату" },
-    ],
-  };
-}
