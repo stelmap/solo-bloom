@@ -5614,6 +5614,22 @@ export type Database = {
         Args: { p_limit?: number; p_offset?: number }
         Returns: Json
       }
+      admin_list_registrations: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          access_until: string
+          email: string
+          full_name: string
+          legacy_grant: boolean
+          on_trial: boolean
+          plan_code: string
+          registered_at: string
+          subscription_status: string
+          trial_ends_at: string
+          trial_started_at: string
+          user_id: string
+        }[]
+      }
       admin_list_review_history: {
         Args: { p_review_id: string }
         Returns: {

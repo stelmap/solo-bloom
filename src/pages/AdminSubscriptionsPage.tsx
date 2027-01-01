@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Navigate } from "react-router-dom";
+import { Navigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
 import { checkIsAdmin } from "@/lib/sessionGuard";
@@ -18,6 +18,9 @@ import { Loader2, RefreshCw, CreditCard } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { describeError } from "@/lib/errorMessages";
 import { useLanguage } from "@/i18n/LanguageContext";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { adminRegistrationsText } from "@/i18n/adminRegistrationsText";
+import { RegistrationsTab } from "@/components/admin/RegistrationsTab";
 
 type SubscriptionRow = {
   user_id: string;
@@ -56,7 +59,12 @@ function statusVariant(status: string | null): "default" | "secondary" | "destru
 }
 
 export default function AdminSubscriptionsPage() {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
+  const tabText = adminRegistrationsText(lang);
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") === "registrations" ? "registrations" : "subscriptions";
+  const setTab = (value: string) =>
+    setParams((prev) => { const n = new URLSearchParams(prev); if (value === "registrations") n.set("tab", value); else n.delete("tab"); return n; }, { replace: true });
   const { user, loading } = useAuth();
   const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
   const [rows, setRows] = useState<SubscriptionRow[]>([]);
@@ -140,6 +148,16 @@ export default function AdminSubscriptionsPage() {
             <span className="ml-2">Refresh</span>
           </Button>
         </div>
+
+        <Tabs value={tab} onValueChange={setTab}>
+          <TabsList className="h-auto max-w-full flex-wrap justify-start">
+            <TabsTrigger value="subscriptions">{tabText.tabSubscriptions}</TabsTrigger>
+            <TabsTrigger value="registrations" className="whitespace-normal text-left">{tabText.tabRegistrations}</TabsTrigger>
+          </TabsList>
+          <TabsContent value="registrations" className="mt-4">
+            {isAdmin ? <RegistrationsTab /> : null}
+          </TabsContent>
+          <TabsContent value="subscriptions" className="mt-4 space-y-6">
 
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
           {[
@@ -243,6 +261,8 @@ export default function AdminSubscriptionsPage() {
             </Table>
           </CardContent>
         </Card>
+          </TabsContent>
+        </Tabs>
       </div>
     </AppLayout>
   );
